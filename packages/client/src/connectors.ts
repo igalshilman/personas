@@ -12,9 +12,6 @@ export type ConnectorInfo = {
 
 /** What each connector is, for the user's page and for Support. */
 export const CONNECTORS: Record<AppKind, ConnectorInfo> = {
-  inbox: {name: "Email", does: "Search and read email; sending asks you first."},
-  calendar: {name: "Calendar", does: "Read events and find free slots; creating events asks you first."},
-  slack: {name: "Slack", does: "Search channels and read threads; posting asks you first."},
   github: {
     name: "GitHub",
     does: "List and read issues; commenting and opening issues ask you first. Sample issues until you add a token; then your real repositories.",

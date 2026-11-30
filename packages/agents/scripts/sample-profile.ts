@@ -1,4 +1,4 @@
-// Ana's profile: three personas, the apps they may use, where updates go,
+// Ana's profile: three personas (Chief, Scout, Triage), the apps they may use, where updates go,
 // three routines and a Slack trigger. Used by setup.ts and scenario.ts.
 import type {SetupInput} from "@personas/client/profile";
 
@@ -12,7 +12,7 @@ export const starterProfile = (sinks: {owner: string; phone?: string}): SetupInp
       role:
         "Ana's chief of staff. Runs her day and her morning brief, and builds her team: when " +
         "she wants help with something no teammate covers, proposes a persona for it.",
-      grants: ["calendar"],
+      grants: ["github"],
       primary: true,
     },
   ],
@@ -34,25 +34,25 @@ export const sampleProfile = (sinks: {owner: string; phone?: string}): SetupInpu
       id: "chief",
       name: "Chief",
       role: "Ana's chief of staff. Sends the morning brief and keeps the others on track.",
-      grants: ["calendar"],
+      grants: ["github"],
       primary: true,
     },
     {
       id: "scout",
       name: "Scout",
       role: "Watches competitors' pricing and launches.",
-      grants: ["web", "research", "slack"],
+      grants: ["web", "research"],
       primary: false,
     },
     {
-      id: "inbox",
-      name: "Inbox",
-      role: "Triages Ana's email and answers what it can.",
-      grants: ["inbox", "draft"],
+      id: "triage",
+      name: "Triage",
+      role: "Triages Orbit's GitHub issues and answers what it can.",
+      grants: ["github"],
       primary: false,
     },
   ],
-  apps: ["inbox", "calendar", "slack", "web"],
+  apps: ["github", "web"],
   sinks: [
     {id: "slack-dm", kind: "slack", target: sinks.owner, routes: ["decision"]},
     ...(sinks.phone

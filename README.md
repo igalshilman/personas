@@ -2,7 +2,7 @@
 
 A team of agents that works for you in the background, like xAI's Grok Bot,
 OpenAI's Dots, Meta's Muse or OpenBot. You set up personas once: a chief of
-staff, a competitor scout, an inbox assistant. Routines, app events, Slack
+staff, a competitor scout, an issue triager. Routines, app events, Slack
 threads and your messages wake them. They message each other, wait for each
 other, and fan out to helper agents. Anything that others would see waits for
 your approval.
@@ -42,7 +42,6 @@ relative to the package they're in.
 | The primary persona delegates and waits for reports        | Awaited RPC between objects: a call tree you can see in the Restate UI                   |
 | Any persona hands work to teammates and moves on           | `Requests` service: `allSettled` over the teammates' turns, then one reply turn          |
 | Research several things at once                            | `restate.allSettled` over `Researcher` invocations, each with its own journal            |
-| A sub-agent writes the email                               | agentlib `agentTool`, inside the persona's turn                                          |
 | "May I send this?" – Allow once / Always / Deny            | The turn waits on a durable signal; the Profile decides, expires after 30 min            |
 | Your message takes priority over background work           | A shared handler steers the running turn                                                 |
 | Stop now: delegated work stops too                         | Interrupt signal; child invocations are cancelled                                        |
@@ -66,27 +65,27 @@ flowchart LR
   subgraph Personas
     Chief[Persona/chief]
     Scout[Persona/scout]
-    Inbox[Persona/inbox]
+    Triage[Persona/triage]
   end
   Thread[Thread/launch-ts]
   Requests[Requests: waits for replies]
   R1[Researcher] & R2[Researcher] & R3[Researcher]
-  World[(World/me: inbox, calendar, Slack, GitHub, web)]
+  World[(World/me: sample GitHub issues, web)]
   Outbox[Outbox → Slack, phone]
 
   Chat --> Lobby
-  Lobby -- "@mentions, or everyone" --> Chief & Scout & Inbox
+  Lobby -- "@mentions, or everyone" --> Chief & Scout & Triage
   Hooks -- events --> Profile
   Hooks -- mentions, thread replies --> Thread
-  Profile -- routines, triggers --> Chief & Scout & Inbox
-  Chat --> Chief & Scout & Inbox
-  Chief -- ask, waits --> Scout & Inbox
+  Profile -- routines, triggers --> Chief & Scout & Triage
+  Chat --> Chief & Scout & Triage
+  Chief -- ask, waits --> Scout & Triage
   Chief & Thread -- message --> Requests
-  Requests -- one turn each, then replies --> Scout & Inbox
+  Requests -- one turn each, then replies --> Scout & Triage
   Scout -- research, in parallel --> R1 & R2 & R3
-  Inbox -- tools --> World
+  Triage -- tools --> World
   R1 & R2 & R3 -- tools --> World
-  Chief & Scout & Inbox -- feed, approvals --> Profile
+  Chief & Scout & Triage -- feed, approvals --> Profile
   Profile --> Outbox
 ```
 
@@ -121,7 +120,7 @@ Every object lives in its user's scope (see below), so keys don't name the user.
   persona holds its object while it waits, so personas that message each other
   can't deadlock; a hop count from the turn (never from the model) ends chains
   after two messages. A persona with the `research` grant fans out to
-  `Researcher` invocations; one with `draft` has a drafting sub-agent.
+  `Researcher` invocations.
 - **The lobby** (`src/lobby.ts`) is one room per user. `@id` wakes only that
   persona; a message to no one reaches everyone, and a persona it isn't for
   calls `pass` and says nothing. A persona that's busy hears it as steering
@@ -151,8 +150,8 @@ Every object lives in its user's scope (see below), so keys don't name the user.
 - **Quiet and failed runs.** A routine or event that finds nothing new calls
   `noUpdate`: the answer stays in the feed with no notification. Work that
   can't be done calls `reportFailure`, and the user hears why.
-- **Approvals.** A tool that writes (`sendEmail`, `postMessage`,
-  `createEvent`, `createIssue`, ...) asks first. The Profile opens a card, routes it
+- **Approvals.** A tool that writes (`commentOnIssue`, `createIssue`, an MCP
+  tool not marked read-only, ...) asks first. The Profile opens a card, routes it
   to the sinks that take decisions (and to the Slack thread it came from), and
   sets a 30-minute expiry. In Slack it has Allow once, Always allow and Deny
   buttons; typing `allow <code>`, `always <code>` or `deny <code>` works too.
@@ -169,33 +168,33 @@ Every object lives in its user's scope (see below), so keys don't name the user.
 
 `scripts/scenario.ts` plays it with a scripted model and stubs, and checks the outcomes:
 
-1. Ana's profile: Chief (primary), Scout and Inbox, three routines, a Slack trigger.
-2. The morning brief runs. Chief asks Scout and Inbox **in the same step**;
+1. Ana's profile: Chief (primary), Scout and Triage, three routines, a Slack trigger.
+2. The morning brief runs. Chief asks Scout and Triage **in the same step**;
    Scout starts three researchers at once.
 3. **The app is killed** while the researchers work, and started again. They
    finish; no page is fetched twice.
-4. Inbox drafts a reply to a customer with its sub-agent and asks before
-   sending. The card reaches Slack after two failed attempts (503).
-5. Ana tells Inbox to skip newsletters while it waits; the turn takes it.
-6. Ana answers `always <code>` in Slack: the email is sent once, the rule is
+4. Triage answers a customer's bug on GitHub and asks before commenting.
+   The card reaches Slack after two failed attempts (503).
+5. Ana tells Triage to skip feature requests while it waits; the turn takes it.
+6. Ana answers `always <code>` in Slack: the comment is posted once, the rule is
    saved, and Chief's brief arrives on her phone. A late second answer finds
    nothing to decide.
 7. Mia writes "@scout what changed?" in #launch; the trigger wakes Scout, who
    answers from memory.
 8. Scout's competitor check finds nothing new and ends quietly: no
    notification.
-9. Scout's GitHub digest can't run (GitHub isn't connected). The run fails
+9. Scout's GitHub digest can't run (GitHub isn't one of its apps). The run fails
    with the reason, and Ana's phone hears about it.
 10. Ana asks Chief what to know before a call. Chief `message`s Scout and
-    Inbox and ends its turn; their reports come back as one new turn.
+    Triage and ends its turn; their reports come back as one new turn.
 11. Mia mentions the app in #launch. The thread gets 👀, Chief hands the
     question to Scout, and Scout's answer replaces "Working on it…". A reply
     in the thread needs no mention; in a thread the app was never in, it
     doesn't answer (the message still reaches the triggers).
-12. Mia asks for a meeting in a thread. The card in the thread has buttons;
-    Mia's press is refused, Ana's books it.
-13. Mia asks for another meeting and says "stop" in the thread while the card
-    waits: the turn stops, the card closes, nothing is booked.
+12. Mia asks Chief to file a bug in a thread. The card in the thread has
+    buttons; Mia's press is refused, Ana's files it.
+13. Mia asks for another bug and says "stop" in the thread while the card
+    waits: the turn stops, the card closes, nothing is filed.
 14. Ana asks Chief for a persona that watches flight prices. Chief creates
     Travel, no card needed, and hands it her question as its first task; Travel's
     report comes back to Chief. Chief asks Scheduler, which sets Travel's routine.
@@ -203,12 +202,12 @@ Every object lives in its user's scope (see below), so keys don't name the user.
     team note, and Travel answers with it without being told.
 16. Scout's routine runs and Ana interrupts it: its researchers are cancelled.
     (Work handed on with `message` is not cancelled with the turn that sent it.)
-17. Ana asks Support to connect GitHub: it shows on her page, and `changes` moves.
+17. Ana asks Support to let Scout use GitHub: it shows on her page, and `changes` moves.
 18. The lobby. Scout's earlier work for Chief left a "Finished (for chief): …"
     line. "@scout …" brings Scout alone in. "Thanks!" to no one reaches
     everyone: Chief answers, the rest `pass` and post nothing (a standup works
     the same way, with everyone answering). "@chief Morning, team!": Chief
-    brings Inbox in with @inbox.
+    brings Triage in with @triage.
 19. A message to everyone while Scout's routine runs: the running turn hears
     it as steering, and the routine still finishes.
 20. Guards: no persona takes a built-in's ID, and a chain of persona mentions
@@ -255,7 +254,7 @@ node --env-file=../../.env --import tsx scripts/setup.ts    # sample apps and An
 ANA=localhost:8080/restate/scope/$(node --import tsx -e 'import {scopeOf} from "@personas/client/scope"; console.log(scopeOf("ana"))')/call
 curl $ANA/Profile/me/runNow --json '{"id": "morning-brief"}'
 curl $ANA/Profile/me/feed --json '{}'
-curl $ANA/Persona/chief/chat --json '{"text": "What is on my calendar on Dec 1?"}'
+curl $ANA/Persona/scout/chat --json '{"text": "What changed with Northwind?"}'
 ```
 
 In Restate Cloud, create incoming webhooks for `Webhooks/slack` and
@@ -413,7 +412,7 @@ OAuth, for trying it without a real service.
 | `agents/src/scope.ts`               | Calls that stay in the user's scope, and the hook that enforces it    |
 | `agents/src/sealed.ts`              | Credentials sealed with `APP_SECRET`; the state serde                 |
 | `agents/src/researcher.ts`          | A researcher: one topic, one invocation                               |
-| `agents/src/world/`                 | Sample apps: inbox, calendar, Slack, GitHub, web                      |
+| `agents/src/world/`                 | Sample apps: GitHub issues and the web, until they're real            |
 | `agents/src/outbox.ts`              | Delivery to Slack and webhooks, with retries                          |
 | `agents/src/sources/`               | Slack and GitHub webhooks                                             |
 | `agents/src/scripted-model.ts`      | Plays the scenario without a model key (`SCRIPTED_MODEL=1`)           |
@@ -423,5 +422,5 @@ OAuth, for trying it without a real service.
 | `ui/src/server.ts`                  | The UI server: sign-in, the WebSocket hub, credential and OAuth routes |
 | `ui/src/web/`                       | The React page                                                        |
 
-Not covered: timezones other than UTC. The inbox and calendar are sample apps;
-GitHub, the web and MCP servers are real once connected.
+Not covered: timezones other than UTC. GitHub is sample issues until it has a
+token, and the web is sample pages without a model key; MCP servers are real.

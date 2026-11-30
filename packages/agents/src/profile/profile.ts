@@ -7,6 +7,7 @@ import {outboxContract} from "../outbox.js";
 import {parseAnswer, type Choice} from "./answers.js";
 import {personaContract, type Work} from "@personas/client/persona";
 import {
+  anyGrant,
   personaKey,
   profileContract,
   type AppKind,
@@ -170,7 +171,11 @@ const VISIBLE = new Set<keyof State>([
 
 /** The team: the stored personas, and the built-ins next to them. */
 function* team(): restate.Operation<Persona[]> {
-  const stored = Object.values((yield* get("personas")) ?? {});
+  // Grants for apps the app no longer has (Email, Calendar, Slack) are dropped.
+  const stored = Object.values((yield* get("personas")) ?? {}).map((p) => ({
+    ...p,
+    grants: p.grants.filter((g) => anyGrant.safeParse(g).success),
+  }));
   return [...stored, ...BUILTINS.filter((b) => !stored.some((p) => p.id === b.id))];
 }
 
@@ -213,7 +218,7 @@ export const profile = restate.implement(profileContract, {
           role:
             `${name}'s chief of staff. Runs their day, and builds their team: when they want ` +
             "help with something no teammate covers, creates a persona for it.",
-          grants: ["calendar"],
+          grants: [],
           primary: true,
         },
       });

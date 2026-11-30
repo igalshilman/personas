@@ -14,9 +14,6 @@ type WorldHandler = keyof (typeof worldContract)["_handlers"];
 
 /** Each app's tools: the World handlers they call, and which ones need approval. */
 const APPS: Record<AppKind, {read: WorldHandler[]; write: WorldHandler[]}> = {
-  inbox: {read: ["searchInbox", "readEmail"], write: ["sendEmail"]},
-  calendar: {read: ["listEvents", "findFreeSlots"], write: ["createEvent"]},
-  slack: {read: ["searchSlack", "readThread"], write: ["postMessage"]},
   github: {read: ["listIssues", "readIssue"], write: ["commentOnIssue", "createIssue"]},
   web: {read: ["searchWeb", "fetchPage"], write: []},
 };
@@ -27,6 +24,8 @@ export function appTools<C>(userId: string, app: AppKind, credential = false): R
   if (app === "web" && realWeb()) return webTools<C>();
   // With a token saved, GitHub is the real one.
   if (app === "github" && credential) return githubTools<C>(userId);
+  // An app connected before it was removed from the app (Email, Calendar, Slack) has no tools.
+  if (!APPS[app]) return {};
   const {read, write} = APPS[app];
   const make = (handler: WorldHandler, needsApproval: boolean): Tool<C> => {
     // The handler's own description and input schema, from the contract.

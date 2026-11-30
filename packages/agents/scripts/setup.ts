@@ -1,7 +1,7 @@
 // Loads the sample apps and Ana's profile into a running app.
 //   node --import tsx scripts/setup.ts [ingress] [--team]
 // By default Ana starts with Chief alone, and builds her team by asking Chief.
-// --team starts with the scenario's team: Chief, Scout and Inbox.
+// --team starts with the scenario's team: Chief, Scout and Triage.
 // OWNER_SLACK_ID: Ana's Slack user ID, for approval cards and answers.
 // PHONE_WEBHOOK_URL: optional, receives finished work.
 // RESTATE_AUTH_TOKEN: an API key, for a Restate Cloud ingress.

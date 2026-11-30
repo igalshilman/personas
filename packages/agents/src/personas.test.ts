@@ -42,7 +42,7 @@ void test("which tools a turn gets", () => {
   const team = [
     p("chief", true),
     p("scout", false, ["web", "research"]),
-    p("inbox", false, ["inbox"]),
+    p("triage", false, ["github"]),
   ];
   const snapshot: Snapshot = {
     facts: {name: "Ana", timezone: "UTC", slackUser: "U"},
@@ -85,7 +85,7 @@ void test("which tools a turn gets", () => {
   assert.ok(tools(team[0]!).includes("createPersona"));
   assert.ok(!tools(team[1]!).includes("createPersona"));
   assert.ok(!tools(team[1]!).includes("ask"));
-  // Tools need both the grant and the connected app: inbox isn't connected.
+  // Tools need both the grant and the connected app: GitHub isn't connected.
   assert.deepEqual(tools(team[1]!), ["fetchPage", "message", "research", "searchWeb"]);
   assert.deepEqual(tools(team[2]!), ["message"]);
   // A chain of teammate messages ends: past the cap, there is no `message`.

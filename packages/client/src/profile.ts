@@ -6,7 +6,7 @@ import * as restate from "@restatedev/restate-sdk-gen";
 import {z} from "zod";
 
 /** Connectors a persona can be granted, plus team abilities. */
-export const appKind = z.enum(["inbox", "calendar", "slack", "github", "web"]);
+export const appKind = z.enum(["github", "web"]);
 export type AppKind = z.infer<typeof appKind>;
 /** An MCP server's ID, as the user's setup names it. */
 export const mcpId = z.string().regex(/^[a-z][a-z0-9-]{0,23}$/);
@@ -14,7 +14,7 @@ export const mcpId = z.string().regex(/^[a-z][a-z0-9-]{0,23}$/);
 export const mcpGrant = z
   .string()
   .regex(/^mcp:[a-z][a-z0-9-]{0,23}$/, "An MCP grant is mcp:<server id>") as unknown as z.ZodType<`mcp:${string}`>;
-const appGrant = z.enum([...appKind.options, "research", "draft"]);
+const appGrant = z.enum([...appKind.options, "research"]);
 /** What a created persona may be granted: apps, team abilities, MCP servers. */
 export const grant = z.union([appGrant, mcpGrant]);
 /** Also the built-ins' own: `admin` manages the setup, `schedule` the routines. */

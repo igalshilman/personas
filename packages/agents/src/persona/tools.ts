@@ -27,7 +27,6 @@ import {researcherContract} from "../researcher.js";
 import {personaContract, type Work} from "@personas/client/persona";
 import {appTools} from "./apps.js";
 import {checkNote, NOTE_CHARS, writeMemory, type Notes} from "./memory.js";
-import {drafter} from "./drafter.js";
 import {inScope} from "../scope.js";
 
 /** Where a turn runs: the persona's own object, or a Slack thread's. */
@@ -83,10 +82,6 @@ export function turnTools(snapshot: Snapshot, context: TurnContext, flags: TurnF
   // Researchers browse the web: the app must be connected.
   if (me.grants.includes("research") && snapshot.apps.includes("web"))
     tools.research = research(userId);
-  if (me.grants.includes("draft"))
-    tools.draft = agentTool(drafter, {
-      description: "Have the drafter write an email. Give it the email you answer and what to say.",
-    });
   const others = snapshot.personas.filter((p) => p.id !== me.id && !p.primary);
   // Only the primary asks, and only non-primary personas: calls between
   // personas wait on each other, so they must never form a cycle.
@@ -175,8 +170,8 @@ function teamTools(
       description:
         "Add a persona to the team, for a job the user wants done. `role` is its instructions, " +
         "in its own words. `grants` are the apps it may use (only connected ones work), plus " +
-        "`research` (parallel web research, needs web) and `draft` (an email drafter). Grant " +
-        "only what the job needs. `firstTask`: what the user asked " +
+        "`research` (parallel web research, needs web). Grant only what the job needs. " +
+        "`firstTask`: what the user asked " +
         "for that made you create it, in full; the new persona starts on it right away, and " +
         "its report comes back to you as a [replies] message. Then say so, and end your turn.",
       input: personaSchema.omit({primary: true}).extend({

@@ -9,7 +9,6 @@ export const scriptedModel = journaledModel(async (request) => {
   const turn = currentTurn(request.messages);
   const instructions = request.instructions ?? "";
   if (instructions.includes("You research one topic")) return await researcher(turn);
-  if (instructions.includes("You write email replies")) return final(lenaReply);
   // A stopped or interrupted run asks once more, without tools, for a summary.
   const last = request.messages.at(-1);
   if (last?.role === "user" && last.content.startsWith("The run stopped"))
@@ -27,7 +26,7 @@ export const scriptedModel = journaledModel(async (request) => {
   if (name === "Support") return support(turn);
   if (name === "Scheduler") return scheduler(turn);
   if (name === "Scout") return scout(turn, note(instructions, "competitors"));
-  if (name === "Inbox") return inbox(turn);
+  if (name === "Triage") return triage(turn);
   // Travel knows Ana's home airport from the team note Chief saved.
   if (name === "Travel")
     return final(`Watching flights from ${note(instructions, "home_airport") ?? "somewhere"}.`);
@@ -48,8 +47,8 @@ function chief(turn: Turn): ModelResponse {
   if (turn.input.startsWith("[replies"))
     return final(`Here's what they found:\n${turn.input.split("\n").slice(1).join("\n")}`);
   if (turn.input.startsWith("[slack")) return chiefInSlack(turn);
-  // The user greets the lobby: Chief answers, and brings Inbox in.
-  if (turn.input.startsWith("[lobby")) return final("Morning! @inbox, anything urgent in Ana's email?");
+  // The user greets the lobby: Chief answers, and brings Triage in.
+  if (turn.input.startsWith("[lobby")) return final("Morning! @triage, anything urgent in the issues?");
   if (turn.input.startsWith("[chat]") && /add a persona/i.test(turn.input)) {
     if (!turn.called("createPersona"))
       return calls(turn, [
@@ -88,25 +87,24 @@ function chief(turn: Turn): ModelResponse {
         [
           "message",
           {
-            to: ["scout", "inbox"],
+            to: ["scout", "triage"],
             request: "What should Ana know before her call with Lena from BigCo?",
           },
         ],
       ]);
-    return final("Asked Scout and Inbox; their answers follow.");
+    return final("Asked Scout and Triage; their answers follow.");
   }
   if (!turn.input.startsWith("[routine]")) return final(`Noted: ${turn.input}`);
   if (!turn.called("ask"))
     return calls(turn, [
       ["ask", {persona: "scout", request: "What changed with our competitors since yesterday?"}],
-      ["ask", {persona: "inbox", request: "What in my inbox needs me today? Handle what you can."}],
+      ["ask", {persona: "triage", request: "What in the issues needs me today? Handle what you can."}],
     ]);
-  const [competitors, inbox] = turn.results("ask").map(reportText);
-  return final(`Morning brief\n• Competitors: ${competitors}\n• Inbox: ${inbox}`);
+  const [competitors, issues] = turn.results("ask").map(reportText);
+  return final(`Morning brief\n• Competitors: ${competitors}\n• Issues: ${issues}`);
 }
 
-/** In a Slack thread, Chief books meetings itself and hands questions to Scout. */
-/** Support: connects what it's asked to. */
+/** Support: connects what it's asked to, and changes who may use what. */
 function support(turn: Turn): ModelResponse {
   // An MCP server: added, then signed in to in the app.
   const mcp = /add the MCP server (\S+) as (\w+)/i.exec(turn.input);
@@ -119,6 +117,13 @@ function support(turn: Turn): ModelResponse {
     if (!turn.called("requestCredential"))
       return calls(turn, [["requestCredential", {connector: "github", reason: "To read and file issues in your repositories."}]]);
     return final(turn.outcome("requestCredential") === "success" ? "Your GitHub token is saved; GitHub is connected." : "No token saved.");
+  }
+  const grant = /let (\w+) use (\w+)/i.exec(turn.input);
+  if (grant) {
+    const [, persona, app] = grant;
+    if (!turn.called("grantApp"))
+      return calls(turn, [["grantApp", {personaId: persona!.toLowerCase(), grant: app!.toLowerCase()}]]);
+    return final(turn.outcome("grantApp") === "success" ? `${persona} can use ${app} now.` : `Couldn't change that.`);
   }
   const app = /connect (\w+)/i.exec(turn.input)?.[1]?.toLowerCase();
   if (!app) return final("Your setup is fine.");
@@ -143,18 +148,14 @@ function scheduler(turn: Turn): ModelResponse {
   );
 }
 
+/** In a Slack thread, Chief files bugs itself and hands questions to Scout. */
 function chiefInSlack(turn: Turn): ModelResponse {
-  if (/book/i.test(turn.input)) {
-    const title = /Lena/.test(turn.input) ? "Call with Lena" : "Launch checklist review";
-    if (!turn.called("createEvent"))
-      return calls(turn, [
-        ["createEvent", {title, date: "2026-12-01", start: "10:00", minutes: 30}],
-      ]);
-    return final(
-      turn.outcome("createEvent") === "success"
-        ? `Booked: ${title}, Dec 1 at 10:00 UTC.`
-        : "Not booked.",
-    );
+  const bug = /file a bug: (.+)$/im.exec(turn.input)?.[1];
+  if (bug) {
+    const title = bug.charAt(0).toUpperCase() + bug.slice(1);
+    if (!turn.called("createIssue")) return calls(turn, [["createIssue", {title, body: "Reported in #launch."}]]);
+    const filed = turn.results("createIssue")[0] as {number?: number} | undefined;
+    return final(turn.outcome("createIssue") === "success" ? `Filed: #${filed?.number} ${title}` : "Not filed.");
   }
   if (!turn.input.includes("?")) return final("👍");
   if (!turn.called("message"))
@@ -188,7 +189,7 @@ function scout(turn: Turn, known: string | undefined): ModelResponse {
   if (routine && /GitHub/.test(turn.input)) {
     if (!turn.called("reportFailure"))
       return calls(turn, [
-        ["reportFailure", {reason: "GitHub isn't connected, so I can't read the issues."}],
+        ["reportFailure", {reason: "GitHub isn't one of my apps, so I can't read the issues."}],
       ]);
     return final("Couldn't read the GitHub issues.");
   }
@@ -211,41 +212,20 @@ function scout(turn: Turn, known: string | undefined): ModelResponse {
   return final(summary);
 }
 
-function inbox(turn: Turn): ModelResponse {
-  if (!turn.called("searchInbox")) return calls(turn, [["searchInbox", {query: ""}]]);
-  // Only the brief asks Inbox to act; other questions get a summary.
+/** Triage: answers the customer's bug when the brief asks it to act; otherwise sums up. */
+function triage(turn: Turn): ModelResponse {
+  if (!turn.called("listIssues")) return calls(turn, [["listIssues", {}]]);
+  // Only the brief asks Triage to act; other questions get a summary.
   if (!turn.input.includes("Handle what you can"))
-    return final(
-      "Lena (BigCo) wants Q1 renewal pricing for 40 seats by Friday; I told her it's coming.",
-    );
-  if (!turn.called("draft"))
+    return final("Lena (BigCo) reported #41: export fails over 10 MB; they need it before their Q1 renewal.");
+  if (!turn.called("commentOnIssue"))
     return calls(turn, [
-      [
-        "draft",
-        {
-          task: "Reply to Lena (lena@bigco.example), who asks for Q1 renewal pricing for 40 seats by Friday: say it will arrive by Friday.",
-        },
-      ],
+      ["commentOnIssue", {number: 41, body: "Thanks Lena: we reproduced it, and a fix ships by Friday."}],
     ]);
-  if (!turn.called("sendEmail"))
-    return calls(turn, [
-      [
-        "sendEmail",
-        {
-          to: "lena@bigco.example",
-          subject: "Re: Renewal: Q1 pricing by Friday?",
-          body: textOf(turn.results("draft")[0]),
-        },
-      ],
-    ]);
-  const sent = turn.outcome("sendEmail") === "success";
-  const parts = [
-    sent ? "Replied to Lena: renewal pricing by Friday." : "Drafted a reply to Lena; not sent.",
-    "Sam wants to review the launch checklist tomorrow (30 min).",
-  ];
+  const answered = turn.outcome("commentOnIssue") === "success";
+  const parts = [answered ? "Answered #41 (BigCo's export bug): a fix ships by Friday." : "Drafted an answer on #41; not posted."];
   // Steering arrives as a user message in the middle of the turn.
-  if (!turn.steering.some((s) => /newsletter/i.test(s)))
-    parts.push("Newsletters: This week in AI agents; Product Digest #212.");
+  if (!turn.steering.some((t) => /feature request/i.test(t))) parts.push("Feature requests: #42 dark mode.");
   return final(parts.join(" "));
 }
 
@@ -263,9 +243,6 @@ async function researcher(turn: Turn): Promise<ModelResponse> {
   const page = turn.results("fetchPage")[0] as {url: string; text: string} | null;
   return final(page ? `${page.text} (${page.url})` : `Nothing found on ${topic}.`);
 }
-
-const lenaReply =
-  "Hi Lena,\n\nThanks for the heads-up. You'll have the Q1 renewal pricing for 40 seats by Friday.\n\nBest,\nAna";
 
 /** The turn's input, what the model called since, and steering that arrived. */
 function currentTurn(messages: readonly Message[]) {
@@ -319,7 +296,6 @@ function reportText(result: unknown): string {
   return "no report";
 }
 
-const textOf = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value));
 
 /** Work on a task: a new one is claimed by Scout if it's about pricing; Scout finishes what it holds. */
 function onTask(name: string, id: string, isNew: boolean, turn: Turn): ModelResponse {

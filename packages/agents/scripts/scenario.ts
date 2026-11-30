@@ -221,7 +221,7 @@ const registered = await fetch(`${admin}/deployments`, {
 });
 console.log("registered:", registered.status);
 
-console.log("1. Ana's profile: Chief (primary), Scout and Inbox; three routines; a Slack trigger");
+console.log("1. Ana's profile: Chief (primary), Scout and Triage; three routines; a Slack trigger");
 await call("World/me/seed", sampleWorld);
 await call("Profile/me/setup", profile);
 console.log(
@@ -231,7 +231,7 @@ console.log(
     .join(", "),
 );
 
-console.log("2. The morning brief runs now: Chief asks Scout and Inbox at once");
+console.log("2. The morning brief runs now: Chief asks Scout and Triage at once");
 await call("Profile/me/runNow", {id: "morning-brief"});
 await expect("Scout's researchers each fetched their page", async () => {
   const fetches = (await stats()).fetches;
@@ -244,8 +244,8 @@ await sleep(1500);
 startApp();
 
 const card = await expect(
-  "Inbox asks before sending: a card in the feed",
-  entry("inbox", "decision"),
+  "Triage asks before commenting on an issue: a card in the feed",
+  entry("triage", "decision"),
   60,
 );
 const code = card?.text.match(/allow ([0-9a-f]{6})/)?.[1];
@@ -254,17 +254,17 @@ await expect(
   async () => posts.length === 1 && postAttempts === 3 && !!posts[0]!.blocks && {postAttempts},
 );
 
-console.log("4. Ana tells Inbox to skip newsletters, while it waits");
+console.log("4. Ana tells Triage to skip feature requests, while it waits");
 console.log(
   "   →",
-  JSON.stringify(await call("Persona/inbox/chat", {text: "Skip the newsletters from now on."})),
+  JSON.stringify(await call("Persona/triage/chat", {text: "Skip the feature requests from now on."})),
 );
 
 console.log("5. Ana answers the card in Slack: always allow");
 await slackMessage(OWNER, "D_ANA", `always ${code}`);
 await expect(
-  "the email to Lena is sent",
-  async () => (await stats()).sent.length === 1 && (await stats()).sent,
+  "the answer to Lena's bug is posted on #41",
+  async () => (await stats()).commented.length === 1 && (await stats()).commented,
 );
 
 const brief = await expect(
@@ -275,15 +275,15 @@ const brief = await expect(
 console.log(brief ? `\n${brief.text}\n` : "");
 // The feed keeps a gist; the full brief is the answer in Chief's conversation.
 await expect(
-  "it has Scout's findings and Inbox's work, without newsletters",
-  answered("chief", (t) => t.startsWith("Morning brief") && /Competitors: .*\$29/.test(t) && /Inbox: Replied to Lena/.test(t) && !t.includes("Newsletters")),
+  "it has Scout's findings and Triage's work, without feature requests",
+  answered("chief", (t) => t.startsWith("Morning brief") && /Competitors: .*\$29/.test(t) && /Issues: Answered #41/.test(t) && !t.includes("Feature requests")),
 );
 await expect("the brief reached Ana's phone", async () =>
   phone.some((e) => e.text.startsWith("[chief · done] Morning brief")),
 );
-await expect("no page was fetched twice and one email was sent, despite the kill", async () => {
+await expect("no page was fetched twice and one comment was posted, despite the kill", async () => {
   const s = await stats();
-  return Object.values(s.fetches).every((n) => n === 1) && s.sent.length === 1 && s;
+  return Object.values(s.fetches).every((n) => n === 1) && s.commented.length === 1 && s;
 });
 console.log("   a late answer →", await call<string>("Profile/me/decide", {code, choice: "deny"}));
 
@@ -312,7 +312,7 @@ await expect("what it found is kept for the next run, though it said nothing", a
   return found?.includes("Northwind") && {found: found.slice(0, 60)};
 });
 
-console.log("8. Scout's issue digest can't run: GitHub isn't connected. It says so");
+console.log("8. Scout's issue digest can't run: GitHub isn't one of its apps. It says so");
 await call("Profile/me/runNow", {id: "issue-digest"});
 await expect(
   "the run is failed, with the reason",
@@ -322,7 +322,7 @@ await expect("and the phone hears about it", async () =>
   phone.some((e) => e.text.startsWith("[scout · failed] GitHub")),
 );
 
-console.log("9. Ana asks Chief; Chief messages Scout and Inbox, and doesn't wait for them");
+console.log("9. Ana asks Chief; Chief messages Scout and Triage, and doesn't wait for them");
 await call("Persona/chief/chat", {text: "What should I know before my call with Lena?"});
 await expect(
   "Chief's turn ends once it asked",
@@ -335,7 +335,7 @@ const replies = await expect(
     (t) =>
       t.startsWith("Here's what they found") &&
       t.includes("scout (completed)") &&
-      t.includes("inbox (completed)"),
+      t.includes("triage (completed)"),
   ),
 );
 console.log(replies ? `\n${replies.content}\n` : "");
@@ -379,34 +379,34 @@ await expect(
   async () => !reacted(chatter, "eyes"),
 );
 
-console.log("11. Mia asks for a meeting in a thread: the card has buttons, and only Ana's count");
-const booking = await slackMessage(
+console.log("11. Mia asks for a bug to be filed in a thread: the card has buttons, and only Ana's count");
+const bug = await slackMessage(
   "U_MIA",
   "launch",
-  "<@U_PERSONAS> book 30 minutes tomorrow to review the launch checklist",
+  "<@U_PERSONAS> file a bug: the launch checklist page 404s",
 );
-const bookingCode = await expect("the card is posted in the thread", async () => cardIn(booking));
-await pressButton("U_MIA", `once:${bookingCode}`);
+const bugCode = await expect("the card is posted in the thread", async () => cardIn(bug));
+await pressButton("U_MIA", `once:${bugCode}`);
 await expect("Mia's press is refused, in the thread", async () =>
-  inThread(booking).some((p) => p.text.startsWith("Only Ana can answer")),
+  inThread(bug).some((p) => p.text.startsWith("Only Ana can answer")),
 );
-await pressButton(OWNER, `once:${bookingCode}`);
-await expect("Ana's press books it", async () => {
+await pressButton(OWNER, `once:${bugCode}`);
+await expect("Ana's press files it", async () => {
   const s = await stats();
   return s.created.length === 1 && s.created;
 });
 await expect("the answer replaces “Working on it…”", async () =>
-  updates.some((u) => u.text.startsWith("Booked: Launch checklist review")),
+  updates.some((u) => u.text.startsWith("Filed: #43 The launch checklist page 404s")),
 );
 
 console.log("12. Mia asks for another; then says “stop” in the thread while the card waits");
-const second = await slackMessage("U_MIA", "launch", "<@U_PERSONAS> book 30 minutes with Lena");
+const second = await slackMessage("U_MIA", "launch", "<@U_PERSONAS> file a bug: dark mode flickers");
 await expect("the card is posted", async () => cardIn(second));
 await slackMessage("U_MIA", "launch", "stop", second);
 await expect("the turn stops: ⏹ on her message", async () =>
   reacted(second, "black_square_for_stop"),
 );
-await expect("the card is closed, and nothing was booked", async () => {
+await expect("the card is closed, and nothing was filed", async () => {
   const open = await call<unknown[]>("Profile/me/approvals");
   return open.length === 0 && (await stats()).created.length === 1 && {open: open.length};
 });
@@ -476,14 +476,14 @@ await expect("its researchers were cancelled with it", async () => {
   return cancelled === 3 && {researchers: rows.length, cancelled};
 });
 
-console.log("16. Ana asks Support to connect GitHub; the change shows in `changes`");
+console.log("16. Ana asks Support to let Scout use GitHub; the change shows in `changes`");
 const before = (await call<Changes>("Profile/me/changes")).revision;
-await call("Persona/support/chat", {text: "Please connect GitHub."});
-await expect("GitHub is connected, and the revision moved", async () => {
+await call("Persona/support/chat", {text: "Please let Scout use GitHub."});
+await expect("Scout may use GitHub now, and the revision moved", async () => {
   const settings = await call<Settings>("Profile/me/settings");
-  const github = settings.connectors.find((c) => c.kind === "github");
+  const scout = settings.personas.find((p) => p.id === "scout");
   const {revision} = await call<Changes>("Profile/me/changes");
-  return github?.connected && revision > before && {revision, github: github.connected};
+  return scout?.grants.includes("github") && revision > before && {revision, grants: scout.grants};
 });
 
 console.log("17. The lobby: an @mention, and a message to no one in particular");
@@ -499,7 +499,7 @@ await expect("Scout answers in the lobby", async () =>
 const reply = await call<number>("Lobby/me/post", {from: "user", text: "Thanks!"});
 await expect("a message to no one reaches everyone", async () => {
   const m = (await lobby()).messages.find((x) => x.n === reply);
-  return m && ["chief", "support", "scheduler", "scout", "inbox"].every((id) => m.woke.includes(id)) && {woke: m.woke};
+  return m && ["chief", "support", "scheduler", "scout", "triage"].every((id) => m.woke.includes(id)) && {woke: m.woke};
 });
 await expect("Support and Scheduler pass: it ends quietly", async () => {
   const f = await feed();
@@ -511,11 +511,11 @@ await expect("Chief answers it, and the ones that passed post nothing", async ()
   return after.some((m) => m.from === "chief") && !after.some((m) => passed.includes(m.from)) && {from: after.map((m) => m.from)};
 });
 await call("Lobby/me/post", {from: "user", text: "@chief Morning, team!"});
-await expect("Chief answers, and brings Inbox in with @inbox", async () =>
-  (await lobby()).messages.find((m) => m.from === "chief" && m.woke.includes("inbox")),
+await expect("Chief answers, and brings Triage in with @triage", async () =>
+  (await lobby()).messages.find((m) => m.from === "chief" && m.woke.includes("triage")),
 );
-await expect("Inbox answers in the lobby", async () =>
-  (await lobby()).messages.find((m) => m.from === "inbox" && !m.kind),
+await expect("Triage answers in the lobby", async () =>
+  (await lobby()).messages.find((m) => m.from === "triage" && !m.kind),
 );
 await expect("`changes` carries the lobby's count", async () => {
   const {lobby: count} = await call<Changes>("Profile/me/changes");
@@ -544,7 +544,7 @@ await expect("a persona can't take Support's ID", async () => {
   }).then(() => false, () => true);
   return refused && {refused};
 });
-const posted = await call<number>("Lobby/me/post", {from: "scout", text: "@inbox and @all, thanks!", hops: 2});
+const posted = await call<number>("Lobby/me/post", {from: "scout", text: "@triage and @all, thanks!", hops: 2});
 await expect("a persona's post at the end of a chain wakes no one, @all included", async () => {
   const m = (await lobby()).messages.find((x) => x.n === posted);
   return m && m.woke.length === 0 && {woke: m.woke};
@@ -634,7 +634,7 @@ await expect("Scout claims it, and gets a turn of its own to work on it", async 
 });
 await expect("everyone else passes, and posts nothing on the task", async () => {
   const f = await feed();
-  const passed = ["chief", "support", "scheduler", "inbox"].every((id) =>
+  const passed = ["chief", "support", "scheduler", "triage"].every((id) =>
     f.some((e) => e.personaId === id && e.kind === "quiet" && e.at >= opened),
   );
   const {comments} = await call<TaskView>("Board/me/read", {id: taskId});
@@ -642,11 +642,11 @@ await expect("everyone else passes, and posts nothing on the task", async () => 
   return passed && talkers.every((from) => from === "scout") && {talkers};
 });
 await expect("a second claim loses: exactly one persona has it", async () => {
-  const second = await call<{claimed: boolean; assignee?: string}>("Board/me/claim", {id: taskId, personaId: "inbox"});
+  const second = await call<{claimed: boolean; assignee?: string}>("Board/me/claim", {id: taskId, personaId: "triage"});
   return !second.claimed && second.assignee === "scout" && second;
 });
 await expect("only the user or its assignee may move it", async () => {
-  const refused = await call("Board/me/move", {id: taskId, status: "done", by: "inbox"}).then(() => false, () => true);
+  const refused = await call("Board/me/move", {id: taskId, status: "done", by: "triage"}).then(() => false, () => true);
   return refused && {refused};
 });
 await call("Board/me/comment", {id: taskId, from: "user", text: "How is it going?"});
