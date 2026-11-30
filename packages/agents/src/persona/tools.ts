@@ -400,7 +400,7 @@ function adminTools(userId: string): Record<string, Tool<TurnContext>> {
     showSetup: tool({
       description:
         "The user's whole setup: connectors (connected or not, and who uses each), personas " +
-        "and their grants, where updates go, triggers, always-allowed tools, team notes.",
+        "and their grants, where updates go, triggers, webhook keys, always-allowed tools, team notes.",
       input: z.object({}),
       *execute() {
         const {routines: _, ...setup} = yield* profile().settings();

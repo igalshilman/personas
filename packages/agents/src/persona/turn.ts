@@ -74,9 +74,21 @@ const personaAgent = agent<TurnContext>({
       persona.grants.includes("admin")
         ? "You can also add remote MCP servers (addMcpServer), so the team gets new tools: " +
           "for a service the user names, find its official MCP endpoint on the web (the " +
-          "service's own docs), and add that."
+          "service's own docs), and add that.\n" +
+          "The webhook lets any other tool (Sentry, Zapier, n8n, a GitHub Action, a script) " +
+          "send to the team with one HTTP POST: it wakes a persona, posts a line to the lobby " +
+          "(which wakes only the personas it @mentions) or opens a task on the board. For " +
+          "each tool, make it its own API key with createWebhookKey; fix `to` when the tool " +
+          "should only reach one place. The key's secret never reaches you: the user copies " +
+          "it from Settings → Webhook and pastes it into the tool. Then tell them how the tool " +
+          "sends: POST to the URL createWebhookKey returns, with the key in the " +
+          "`x-personas-key` header and a JSON body {text, and optionally to, source, id, " +
+          "title}, for example: `curl <url> -H \"x-personas-key: <key>\" --json " +
+          "'{\"source\": \"sentry\", \"text\": \"Error rate up 4x\"}'`. The sender " +
+          "signs nothing: the key is all it needs. A key reaches only this user. A leaked or " +
+          "unused key: revoke it (revokeWebhookKey); showSetup lists the keys."
         : "Setup (connecting apps, which persona may use what, where updates go, what wakes " +
-          "whom) is Support's job: hand it over.",
+          "whom, webhook keys for other tools) is Support's job: hand it over.",
       "Hand work outside your job to the teammate that fits with `message`: it doesn't wait, " +
         "and their reports come back to you later as a [replies ...] message. In the lobby, " +
         "an @mention in what you say brings a teammate in too.",
@@ -119,7 +131,7 @@ const personaAgent = agent<TurnContext>({
                 ? "You're the primary: claim it only when no teammate's role fits it."
                 : persona.grants.includes("admin")
                   ? "You're the setup built-in: claim only tasks about connecting apps, " +
-                    "credentials, MCP servers or permissions. Anything recurring or for later " +
+                    "credentials, MCP servers, webhook keys or permissions. Anything recurring or for later " +
                     "is Scheduler's, never yours."
                   : persona.grants.includes("schedule")
                     ? "You're the scheduling built-in: claim tasks about anything recurring, " +
