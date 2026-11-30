@@ -514,17 +514,15 @@ function adminTools(userId: string): Record<string, Tool<TurnContext>> {
         return (yield* profile().removeTrigger({id})) ? `Trigger ${id} removed.` : `No trigger ${id}.`;
       },
     }),
-    addWebhookKey: tool({
+    createWebhookKey: tool({
       description:
-        "Let a tool send to the team through the webhook: register the public key it signs " +
-        "with (Ed25519: a PEM, or its 32 bytes in base64). `to`: a persona's ID, `lobby` " +
-        "(a line in the room; it wakes only the personas it @mentions) or `board` (a new " +
-        "task); without it, the sender picks, and Chief by default. The user approves first. " +
-        "Returns what the sender needs. The user's own tool generates the key pair and keeps " +
-        "the private key: never ask for it.",
+        "Make an API key for the webhook, so a tool (Sentry, Zapier, a script) can send to " +
+        "the team. `to`: a persona's ID, `lobby` (a line in the room; it wakes only the " +
+        "personas it @mentions) or `board` (a new task); without it, each delivery says, and " +
+        "Chief by default. The user approves first. The key itself never reaches you: the " +
+        "user copies it from Settings → Webhook. Tell them so, and how the tool sends.",
       input: z.object({
-        name: z.string().min(1).max(60).describe("Who sends, such as 'Sentry relay'."),
-        publicKey: z.string().min(40),
+        name: z.string().min(1).max(60).describe("What it's for, such as 'Sentry alerts'."),
         to: z.string().optional(),
       }),
       needsApproval: true,
@@ -532,18 +530,21 @@ function adminTools(userId: string): Record<string, Tool<TurnContext>> {
         const key = yield* profile().addHookKey(input);
         const {hooks} = yield* profile().settings();
         return {
-          added: `${key.name}, key ${key.id}${key.to ? `, to ${key.to}` : ""}`,
-          url: process.env.HOOK_URL ?? "POST /Webhooks/hook on the Restate ingress",
-          header: "x-personas-signature: the base64url Ed25519 signature of the body, exactly as sent",
-          body: {scope: hooks.scope, key: key.id, id: "<unique per delivery>", at: "<now, ms>", source: "<e.g. sentry>", ...(key.to ? {} : {to: "<persona, lobby or board>"}), text: "<what happened>"},
+          made: `${key.name} (key ${key.id})${key.to ? `, sends to ${key.to}` : ""}`,
+          secret: "Not shown here: the user copies it from Settings → Webhook.",
+          how: {
+            url: hooks.url ?? "POST /Webhooks/hook on the Restate ingress",
+            header: "x-personas-key: <the key>",
+            body: {...(key.to ? {} : {to: "<persona, lobby or board>"}), source: "<e.g. sentry>", id: "<optional: a delivery ID, so a retry isn't counted twice>", text: "<what happened>"},
+          },
         };
       },
     }),
-    removeWebhookKey: tool({
-      description: "Stop accepting a webhook sender's deliveries, by its key's id.",
+    revokeWebhookKey: tool({
+      description: "Revoke a webhook API key, by its id: the tool using it can't send anymore.",
       input: z.object({id: z.string()}),
       *execute({id}) {
-        return (yield* profile().removeHookKey({id})) ? `Key ${id} removed.` : `No key ${id}.`;
+        return (yield* profile().removeHookKey({id})) ? `Key ${id} revoked.` : `No key ${id}.`;
       },
     }),
     addSink: tool({

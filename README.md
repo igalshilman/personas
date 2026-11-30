@@ -49,7 +49,7 @@ relative to the package they're in.
 | Approve or Deny buttons; "stop" in the thread              | Button presses become `Profile.decide`; "stop" signals the thread's running turn         |
 | A routine with nothing new stays quiet; a failure says why | `noUpdate` and `reportFailure` tools set how the turn ends                               |
 | Slack and GitHub events wake the right persona             | Webhook services (Restate Cloud incoming webhooks), idempotent by delivery ID            |
-| Any tool can wake a persona, post to the lobby or add a task | One webhook: an envelope signed with Ed25519, checked against the keys of the scope it names |
+| Any tool can wake a persona, post to the lobby or add a task | One webhook; its API key carries the user's scope under the app's Ed25519 signature |
 | Updates reach Slack and your phone, even if one is down    | `Outbox` service: retries with backoff, gives up on client errors, pauses after 12 tries |
 | Nothing happens twice after a crash                        | Model calls, tool calls and sends are journaled; a restart resumes where it stopped      |
 
@@ -59,7 +59,7 @@ relative to the package they're in.
 flowchart LR
   subgraph In
     Chat[Your chat]
-    Hooks[Webhooks: Slack, GitHub, signed]
+    Hooks[Webhooks: Slack, GitHub, API keys]
   end
   Profile[(Profile/me)]
   Lobby[(Lobby/me)]
@@ -223,9 +223,11 @@ Every object lives in its user's scope (see below), so keys don't name the user.
     pass, and a second claim loses. Only the user or the assignee moves it. A
     comment from Ana wakes Scout, which answers on the task and moves it to
     Done, and Ana hears it.
-24. The generic webhook: a signed delivery wakes Triage, once; a changed body,
-    a stale one, another key, or Ana's key into Bob's scope is 401; a lobby line
-    can't answer a card; a key fixed to the board opens a task and nothing else.
+24. The generic webhook: Support makes an API key once Ana approves; a delivery
+    wakes Triage, once, and a `scope` in the body changes nothing. No key,
+    garbage, a changed character or another app's key is 401; a lobby line
+    can't answer a card; a key fixed to the board opens a task and nothing
+    else; revoked, it's 401. The key is in no state row, chat or feed.
 25. State is plain JSON; the saved credentials are only ciphertext.
 26. Isolation: unscoped, or from another user's scope, Ana's Profile, personas
     lobby and board answer 403.
@@ -268,32 +270,38 @@ the app's Slack user ID, for mentions.
 
 ### The generic webhook
 
-Any tool that can sign reaches the team through `Webhooks/hook`. The sender
-keeps an Ed25519 private key; its public key goes in the user's Settings
-(Webhook → Add a sender, which can also make the pair in the browser), or
-to Support in the lobby. The envelope names the user's scope, shown there too:
+Any tool with an API key reaches the team through `Webhooks/hook`. Ask
+Support for a key ("make a webhook key for Sentry, to Triage"); you approve,
+then copy it from Settings → Webhook. The key never passes through the chat.
 
 ```http
 POST /Webhooks/hook
-x-personas-signature: <base64url Ed25519 signature of the body, exactly as sent>
+x-personas-key: phk_…
 
-{"scope": "u…", "key": "k…", "id": "evt-1", "at": 1764500000000,
- "source": "sentry", "to": "triage", "text": "Error rate on /export is up 4x"}
+{"to": "triage", "source": "sentry", "id": "evt-1", "text": "Error rate on /export is up 4x"}
 ```
 
-- `to` is a persona (an event turn, from `hook:sentry`), `lobby` (a line in
-  the room that wakes only whom it @mentions) or `board` (a new task, with
-  `title` or the text's first line). A key can be fixed to one place.
-- The signature checks only against the keys of the scope the envelope names,
-  so one user's sender can't reach another. An unknown scope, an unknown key
-  and a wrong signature are all the same 401.
-- `at` must be within 5 minutes; a redelivery with the same `id` is dropped.
-- It never goes through the Profile's `ingest`, so a delivery can't answer an
-  approval card.
+The key says whose it is, and proves it, with no lookup:
+`phk_` + base64url(version, scope, key ID, Ed25519 signature, CRC32).
+
+1. Garbage fails without any crypto: the prefix, the length, the checksum.
+2. The app's Ed25519 signature over version, scope and key ID. Only the app
+   makes keys, so a key that verifies names its scope truthfully; a body
+   can't name one. The key pair is derived from `APP_SECRET`: a new secret
+   voids every key. Checking needs only the public key.
+3. One shared read in that scope: the key isn't revoked, and where it may
+   send. Every failure is the same 401.
+
+`to` is a persona (an event turn, from `hook:sentry`), `lobby` (a line that
+wakes only whom it @mentions) or `board` (a new task, titled by `title` or the
+text's first line); a key can be fixed to one. With an `id`, a redelivery is
+dropped. A delivery never goes through the Profile's `ingest`, so it can't
+answer an approval card. The secret isn't stored: the app derives it when you
+copy it, sealed for the UI server. Restate does keep each delivery's headers,
+the key among them, in its journal until the invocation's retention ends.
 
 ```sh
-pnpm --filter @personas/client hook keygen sender.pem        # prints the public key
-pnpm --filter @personas/client hook send <url> sender.pem <scope> <key> sentry triage "Error rate up 4x"
+PERSONAS_HOOK_KEY=phk_… pnpm --filter @personas/client hook <url> triage sentry "Error rate up 4x"
 ```
 
 Expose it as a Restate Cloud incoming webhook for `Webhooks/hook` (sync mode,
@@ -452,8 +460,8 @@ OAuth, for trying it without a real service.
 | `agents/src/world/`                 | Sample apps: GitHub issues and the web, until they're real            |
 | `agents/src/outbox.ts`              | Delivery to Slack and webhooks, with retries                          |
 | `agents/src/sources/`               | Slack and GitHub webhooks, and the generic signed one                 |
-| `client/src/hook.ts`                | The generic webhook's envelope, and signing and checking it           |
-| `client/scripts/hook.ts`            | Makes a sender's key pair; signs and sends a delivery                 |
+| `client/src/hook.ts`                | The webhook's API keys: making and checking them; the message body    |
+| `client/scripts/hook.ts`            | Sends one delivery with an API key                                    |
 | `agents/src/scripted-model.ts`      | Plays the scenario without a model key (`SCRIPTED_MODEL=1`)           |
 | `agents/scripts/scenario.ts`        | The end-to-end run, including the kill                                |
 | `agents/scripts/setup.ts`           | Loads the sample apps and Ana's profile                               |

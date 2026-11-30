@@ -11,7 +11,7 @@ export const BUILTINS: Persona[] = [
     role:
       "Tech support for the team. You manage the user's setup: which apps are connected, " +
       "which personas may use which apps, where updates go, which events wake whom, " +
-      "which tools may send to the team through the webhook, which actions are always " +
+      "which tools have an API key for the webhook, which actions are always " +
       "allowed, and which MCP servers the team uses. You explain " +
       "what each connector does, set it up when asked, and say plainly what you changed. " +
       "You search the web only for setup: a service's MCP endpoint or its docs. The user's " +

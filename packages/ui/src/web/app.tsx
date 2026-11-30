@@ -1240,7 +1240,7 @@ function You({settings, notify}: {settings?: Settings; notify: (text: string, er
         </div>
       </Section>
 
-      <WebhookSection settings={settings} busy={busy} act={act} section={(props) => <Section {...props} />} />
+      <WebhookSection settings={settings} busy={busy} act={act} notify={notify} section={(props) => <Section {...props} />} />
 
       <Section icon={StickyNote} title="What the team knows about you" hint="Saved as you talk. Every persona sees these in every prompt.">
         {notes.length === 0 ? (

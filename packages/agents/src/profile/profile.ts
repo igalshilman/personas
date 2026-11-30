@@ -29,13 +29,13 @@ import {
   type Snapshot,
   type Trigger,
 } from "@personas/client/profile";
-import {HOOK_PLACES, publicKeyOf, type HookKey} from "@personas/client/hook";
+import {HOOK_PLACES, type HookKey} from "@personas/client/hook";
 import {checkNote} from "../persona/memory.js";
 import {lobbyContract} from "@personas/client/lobby";
 import {worldContract} from "@personas/client/world";
 import {sampleWorld} from "../world/fixtures.js";
 import {BUILTINS, CONNECTORS, RESERVED} from "./builtins.js";
-import {credentials, stateJson, transport, unsealAll} from "../sealed.js";
+import {credentials, hookKeys, stateJson, transport, unsealAll} from "../sealed.js";
 import {nextTime} from "./schedule.js";
 import {inScope} from "../scope.js";
 
@@ -49,7 +49,7 @@ const CHUNK = 20;
 const KEEP_CHUNKS = Math.ceil(FEED_SIZE / CHUNK) + 1;
 /** The feed keeps the gist of an answer; the full one is in the persona's conversation. */
 const ENTRY_CHARS = 280;
-/** How many senders may sign deliveries to the generic webhook. */
+/** How many webhook keys a user may have. */
 const MAX_HOOK_KEYS = 20;
 /** How many finished tasks every persona sees, as the team's recent work. */
 const RECENT = 8;
@@ -146,7 +146,7 @@ type State = {
   /** The user's MCP servers, and their credentials sealed with the app's credential key. */
   mcpServers: Record<string, McpServer>;
   mcpCredentials: Record<string, SavedCredential>;
-  /** Who may sign deliveries to the generic webhook. */
+  /** The generic webhook's API keys: what each is for, and where it sends. The secrets are derived, not stored. */
   hookKeys: Record<string, HookKey>;
 };
 type SavedCredential = CredentialInfo & {sealed: string};
@@ -281,24 +281,18 @@ export const profile = restate.implement(profileContract, {
       return had;
     },
 
-    *addHookKey({name, publicKey, to}) {
-      let key: string;
-      try {
-        key = publicKeyOf(publicKey);
-      } catch {
-        throw new TerminalError("That isn't an Ed25519 public key: paste its PEM, or its 32 bytes in base64.", {errorCode: 400});
-      }
+    *addHookKey({name, to}) {
+      if (!hookKeys) throw new TerminalError("This app has no APP_SECRET: it can't make webhook keys.", {errorCode: 503});
       if (to && !(HOOK_PLACES as readonly string[]).includes(to) && !(yield* team()).some((p) => p.id === to))
         throw new TerminalError(`No persona ${to}: a key sends to a persona, ${HOOK_PLACES.join(" or ")}.`, {errorCode: 400});
       const keys = (yield* get("hookKeys")) ?? {};
       if (Object.keys(keys).length >= MAX_HOOK_KEYS)
         throw new TerminalError(`Up to ${MAX_HOOK_KEYS} webhook keys: remove one first.`, {errorCode: 400});
       const added: HookKey = {
-        id: `k${restate.rand().uuidv4().replaceAll("-", "").slice(0, 10)}`,
+        id: restate.rand().uuidv4().replaceAll("-", "").slice(0, 16),
         name: name.trim().slice(0, 60) || "Webhook",
-        publicKey: key,
         ...(to ? {to} : {}),
-        addedAt: yield* restate.date().now(),
+        createdAt: yield* restate.date().now(),
       };
       yield* update("hookKeys", {}, (all) => (all[added.id] = added));
       return added;
@@ -310,6 +304,14 @@ export const profile = restate.implement(profileContract, {
     },
     *hookKey({id}) {
       return (yield* get("hookKeys"))?.[id] ?? null;
+    },
+    *hookSecret({id}) {
+      if (!(yield* get("hookKeys"))?.[id]) throw new TerminalError(`No webhook key ${id}.`, {errorCode: 404});
+      if (!hookKeys || !transport) throw new TerminalError("This app can't show webhook keys.", {errorCode: 503});
+      // Derived, never stored; sealed for the UI server, so not even this
+      // invocation's result holds it in the clear.
+      const scope = (restate.handlerRequest() as {scope?: string}).scope!;
+      return {sealed: transport.sealText({secret: hookKeys.make({scope, kid: id})})};
     },
     *setRule({tool, rule}) {
       yield* update("rules", {}, (all) => (all[tool] = rule));
@@ -593,8 +595,8 @@ export const profile = restate.implement(profileContract, {
         }),
         routines: yield* routinesShown(),
         hooks: {
-          scope: (restate.handlerRequest() as {scope?: string}).scope ?? "",
           keys: Object.values((yield* get("hookKeys")) ?? {}),
+          ...(process.env.HOOK_URL ? {url: process.env.HOOK_URL} : {}),
         },
       };
     },
@@ -621,6 +623,7 @@ export const profile = restate.implement(profileContract, {
       credential: {shared: true},
       mcpCredential: {shared: true},
       hookKey: {shared: true},
+      hookSecret: {shared: true},
       feed: {shared: true},
       schedules: {shared: true},
       approvals: {shared: true},

@@ -613,12 +613,12 @@ const routes: Record<string, Route> = {
     return {};
   },
   "POST /api/note/forget": async ({body, account}) => account.profile.note({key: text(body.key, 80)}),
-  "POST /api/hook-key": async ({body, account}) =>
-    account.profile.addHookKey({
-      name: text(body.name, 60),
-      publicKey: text(body.publicKey, 1000),
-      ...(body.to ? {to: text(body.to, 40)} : {}),
-    }),
+  /** The app seals a webhook key's secret for this server; it opens it for the page. */
+  "POST /api/hook-key/secret": async ({body, account}) => {
+    if (!transport) throw new Error("CREDENTIALS_TRANSPORT_KEY is not set");
+    const {sealed} = await account.profile.hookSecret({id: text(body.id, 40)});
+    return {secret: transport.openText<{secret: string}>(sealed).secret};
+  },
   "POST /api/hook-key/remove": async ({body, account}) => account.profile.removeHookKey({id: text(body.id, 40)}),
   "POST /api/decide": async ({body, account}) => {
     const choice = body.choice;

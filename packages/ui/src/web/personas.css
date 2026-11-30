@@ -837,8 +837,7 @@ body {
   text-align: center;
 }
 
-.hook-example,
-.hook-private pre {
+.hook-example {
   margin: 0;
   padding: 8px 10px;
   overflow-x: auto;
@@ -847,21 +846,4 @@ body {
   border: 1px solid var(--border);
   font-size: 12px;
   white-space: pre;
-}
-.hook-private {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.hook-private p {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  color: var(--warning, var(--text));
-}
-.hook-private p svg {
-  width: 14px;
-  height: 14px;
-  flex: none;
 }

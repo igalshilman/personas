@@ -112,6 +112,18 @@ function support(turn: Turn): ModelResponse {
     if (!turn.called("addMcpServer")) return calls(turn, [["addMcpServer", {url: mcp[1], name: mcp[2]}]]);
     return final(turn.outcome("addMcpServer") === "success" ? `${mcp[2]} is added and signed in.` : `Couldn't add ${mcp[2]}.`);
   }
+  // A webhook key: made, and copied by the user from Settings, never in chat.
+  const hook = /webhook key for (\w+)(?: to (\w+))?/i.exec(turn.input);
+  if (hook) {
+    const [, name, to] = hook;
+    if (!turn.called("createWebhookKey"))
+      return calls(turn, [["createWebhookKey", {name: `${name} alerts`, ...(to ? {to: to.toLowerCase()} : {})}]]);
+    return final(
+      turn.outcome("createWebhookKey") === "success"
+        ? `Made a webhook key for ${name}. Copy it from Settings → Webhook, and send it in the x-personas-key header.`
+        : "I didn't make a key.",
+    );
+  }
   // A token: asked for in the app, never in chat.
   if (/token/i.test(turn.input)) {
     if (!turn.called("requestCredential"))

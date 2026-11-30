@@ -189,8 +189,8 @@ export type Settings = {
   rules: Record<string, Rule>;
   notes: Record<string, string>;
   routines: (Routine & {next: string})[];
-  /** The generic webhook: the user's scope, which a delivery names, and the keys that may sign one. */
-  hooks: {scope: string; keys: HookKey[]};
+  /** The generic webhook's keys, and where it's reached (HOOK_URL), if the app knows. */
+  hooks: {keys: HookKey[]; url?: string};
 };
 
 /** Where a persona's own conversation stands, as the persona last reported it. */
@@ -255,10 +255,12 @@ export const profileContract = restate.iface.object("Profile", {
   addTrigger: json<Trigger, void>(),
   removeTrigger: json<{id: string}, boolean>(),
 
-  // The generic webhook's senders: their Ed25519 public keys.
-  addHookKey: json<{name: string; publicKey: string; to?: string}, HookKey>(),
+  // The generic webhook's API keys. Support makes them; the user copies one from Settings.
+  addHookKey: json<{name: string; to?: string}, HookKey>(),
   removeHookKey: json<{id: string}, boolean>(),
-  hookKey: restate.iface.shared.json<{id: string}, HookKey | null>({description: "A sender's key, to check its signature. Internal."}),
+  hookKey: restate.iface.shared.json<{id: string}, HookKey | null>({description: "Whether a key still stands, and where it sends. Internal."}),
+  /** A key's secret, sealed with the transport key: only the UI server opens it, to show the user. */
+  hookSecret: restate.iface.shared.json<{id: string}, {sealed: string}>(),
   setRule: json<{tool: string; rule: Rule}, void>(),
   // Credentials: typed into the app, never into chat. `wrapped` is sealed with
   // the UI server's transport key; the Profile re-seals it with its own.

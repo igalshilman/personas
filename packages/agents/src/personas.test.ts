@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import {createHmac, createPublicKey, generateKeyPairSync} from "node:crypto";
+import {createHmac} from "node:crypto";
 import test from "node:test";
-import {HOOK_SIGNATURE_HEADER, hookEnvelope, hookSignatureMatches, newHookKeyPair, publicKeyOf, signHook} from "@personas/client/hook";
+import {ed25519FromSeed, HookKeyMaker, readHookKey} from "@personas/client/hook";
+import {scopeOf} from "@personas/client/scope";
 import {grant, type Persona, type Snapshot} from "@personas/client/profile";
 import {parseAnswer} from "./profile/answers.js";
 import {checkNote, NOTE_LIMIT, showNotes} from "./persona/memory.js";
@@ -148,27 +149,30 @@ test("an answer the model's response carried twice is posted once", () => {
   assert.equal(undoubled("Two different parts."), "Two different parts.");
 });
 
-test("webhook signatures: the body exactly as sent, with the registered key only", () => {
-  const sender = newHookKeyPair();
-  const other = newHookKeyPair();
-  const {body, headers} = signHook(sender.privateKey, {scope: `u${"0".repeat(32)}`, key: "k1", id: "d1", source: "sentry", text: "Error rate up"});
-  const signature = headers[HOOK_SIGNATURE_HEADER]!;
-  const bytes = Buffer.from(body);
-  assert.ok(hookSignatureMatches(sender.publicKey, bytes, signature));
-  assert.ok(!hookSignatureMatches(other.publicKey, bytes, signature));
-  assert.ok(!hookSignatureMatches(sender.publicKey, Buffer.from(body.replace("sentry", "stripe")), signature));
-  assert.ok(!hookSignatureMatches(sender.publicKey, bytes, "not-a-signature"));
-  assert.ok(hookEnvelope.safeParse(JSON.parse(body)).success);
-  // Re-serialized JSON isn't what was signed: whitespace alone breaks it.
-  assert.ok(!hookSignatureMatches(sender.publicKey, Buffer.from(JSON.stringify(JSON.parse(body), null, 1)), signature));
+test("webhook keys: the RFC 8032 key pair from its seed", () => {
+  // RFC 8032, section 7.1, test 1.
+  const seed = Buffer.from("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60", "hex");
+  const {publicKey} = ed25519FromSeed(seed);
+  const x = Buffer.from(publicKey.export({format: "jwk"}).x!, "base64url").toString("hex");
+  assert.equal(x, "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a");
 });
 
-test("a webhook key reads as PEM or base64, and only Ed25519", () => {
-  const {publicKey} = newHookKeyPair();
-  const pem = createPublicKey({key: {kty: "OKP", crv: "Ed25519", x: publicKey}, format: "jwk"}).export({format: "pem", type: "spki"}).toString();
-  assert.equal(publicKeyOf(pem), publicKey);
-  assert.equal(publicKeyOf(Buffer.from(publicKey, "base64url").toString("base64")), publicKey);
-  const rsa = generateKeyPairSync("rsa", {modulusLength: 2048}).publicKey.export({format: "pem", type: "spki"}).toString();
-  assert.throws(() => publicKeyOf(rsa));
-  assert.throws(() => publicKeyOf("short"));
+test("webhook keys: garbage, a changed byte and another app's key fail; a real one names its scope", () => {
+  const app = new HookKeyMaker("an-app-secret-0123456789");
+  const claims = {scope: scopeOf("ana"), kid: "0123456789abcdef"};
+  const key = app.make(claims);
+  assert.ok(key.startsWith("phk_"));
+  assert.equal(app.make(claims), key);
+  assert.deepEqual(app.verify(key), claims);
+  for (const bad of ["", "phk_", "Bearer whatever", `phk_${"A".repeat(124)}`, key.slice(0, -1), key.replace("phk_", "pk_")])
+    assert.equal(app.verify(bad), undefined, bad);
+  // One changed character: the checksum catches it, before any crypto.
+  const flipped = key.slice(0, 20) + (key[20] === "A" ? "B" : "A") + key.slice(21);
+  assert.equal(readHookKey(flipped), undefined);
+  // Well formed, with a good checksum, but signed by another secret: fails the signature.
+  const other = new HookKeyMaker("another-secret-0123456789").make(claims);
+  assert.ok(readHookKey(other));
+  assert.equal(app.verify(other), undefined);
+  // The scope is in the key, under the signature: another user's is another key.
+  assert.notEqual(app.make({...claims, scope: scopeOf("bob")}), key);
 });

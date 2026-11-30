@@ -4,18 +4,12 @@
 // direct message, or a reply in a thread goes to that thread's object; other
 // events go to the user's Profile, which decides which personas they wake.
 //
-// `hook` is the generic one, for any tool: its envelope names the user's scope,
-// and its Ed25519 signature checks against the keys that user registered.
+// `hook` is the generic one, for any tool with an API key Support made: the
+// key itself says, and proves, whose scope a delivery goes to.
 import * as restate from "@restatedev/restate-sdk-gen";
 import {SendOpts, TerminalError} from "@restatedev/restate-sdk";
 import {boardContract} from "@personas/client/board";
-import {
-  HOOK_MAX_AGE_MS,
-  HOOK_PREFIX,
-  HOOK_SIGNATURE_HEADER,
-  hookEnvelope,
-  hookSignatureMatches,
-} from "@personas/client/hook";
+import {HOOK_KEY_HEADER, HOOK_PREFIX, hookMessage} from "@personas/client/hook";
 import {lobbyContract} from "@personas/client/lobby";
 import {personaContract} from "@personas/client/persona";
 import {personaKey, profileContract, type AppEvent} from "@personas/client/profile";
@@ -28,6 +22,7 @@ import {
   unauthorized,
 } from "./verify.js";
 import {ME, scopeOf} from "../scope.js";
+import {hookKeys} from "../sealed.js";
 
 /** Whose profile a workspace's events belong to. One user per deployment in this demo. */
 const userOf = () => process.env.DEMO_USER ?? "ana";
@@ -150,49 +145,51 @@ export const webhooks = restate.service({
         });
       },
     ),
-    // Any tool that signs: to a persona, the lobby or the board, in the scope
-    // the envelope names. Never through the Profile's `ingest`, where a text
-    // like "allow <code>" answers an approval: a tool can't approve anything.
+    // Any tool with an API key: to a persona, the lobby or the board. The key
+    // is checked before anything else, and says whose scope this goes to.
+    // Never through the Profile's `ingest`, where a text like "allow <code>"
+    // answers an approval: a tool can't approve anything.
     hook: restate.serdes(
       {input: restate.serde.binary, output: restate.serde.json},
       function* (body) {
-        const parsed = hookEnvelope.safeParse(parse(body));
+        if (!hookKeys) throw new Error("APP_SECRET is not set");
+        // Garbage, a key the app didn't make, and a revoked key: all the same 401.
+        const claims = hookKeys.verify(header(HOOK_KEY_HEADER));
+        if (!claims) throw unauthorized("bad key");
+        const parsed = hookMessage.safeParse(parse(body));
         if (!parsed.success) throw new TerminalError(`Not a delivery: ${parsed.error.issues[0]?.message}`, {errorCode: 400});
-        const d = parsed.data;
-        const scoped = restate.scope(d.scope);
+        const m = parsed.data;
+        const scoped = restate.scope(claims.scope);
         const profile = scoped.client(profileContract, ME);
-        // The same answer for an unknown scope, an unknown key and a wrong
-        // signature, so a sender learns nothing about whose scope is whose.
-        const key = yield* profile.hookKey({id: d.key});
-        if (!key || !hookSignatureMatches(key.publicKey, body, header(HOOK_SIGNATURE_HEADER)))
-          throw unauthorized("bad signature");
-        if (Math.abs((yield* restate.date().now()) - d.at) > HOOK_MAX_AGE_MS) throw unauthorized("stale");
-        if (key.to && d.to && d.to !== key.to)
-          throw new TerminalError(`Key ${key.id} sends only to ${key.to}.`, {errorCode: 403});
+        const key = yield* profile.hookKey({id: claims.kid});
+        if (!key) throw unauthorized("bad key");
+        if (key.to && m.to && m.to !== key.to)
+          throw new TerminalError(`This key sends only to ${key.to}.`, {errorCode: 403});
 
-        const to = key.to ?? d.to ?? "chief";
-        const from = `${HOOK_PREFIX}${d.source}`;
-        // Signed, so the sender's ID is safe to key on: a redelivery is dropped.
-        const once = (what: string) => ({idempotencyKey: `hook-${d.key}-${d.id}-${what}`});
+        const to = key.to ?? m.to ?? "chief";
+        const from = `${HOOK_PREFIX}${m.source}`;
+        // With the sender's ID, a redelivery is dropped; without one, each call counts.
+        const delivery = `${claims.kid}-${m.id ?? restate.handlerRequest().id}`;
+        const once = (what: string) => ({idempotencyKey: `hook-${delivery}-${what}`});
         if (to === "lobby") {
           // A line in the room: it wakes only the personas it @mentions.
-          scoped.sendClient(lobbyContract, ME).post({from, text: d.text, hops: 0}, SendOpts.from(once("lobby")));
+          scoped.sendClient(lobbyContract, ME).post({from, text: m.text, hops: 0}, SendOpts.from(once("lobby")));
         } else if (to === "board") {
-          const [first = "", ...rest] = d.text.split("\n");
-          const title = d.title ?? first.slice(0, 120);
-          const description = d.title ? d.text : rest.join("\n").trim();
+          const [first = "", ...rest] = m.text.split("\n");
+          const title = m.title ?? first.slice(0, 120);
+          const description = m.title ? m.text : rest.join("\n").trim();
           scoped.sendClient(boardContract, ME).create({title, description, reporter: from}, SendOpts.from(once("board")));
         } else {
           const {personas} = yield* profile.snapshot();
           if (!personas.some((p) => p.id === to)) throw new TerminalError(`No persona ${to}.`, {errorCode: 404});
           scoped
             .sendClient(personaContract, personaKey(to))
-            .deliver({id: `hook-${d.key}-${d.id}`, kind: "event", from, text: d.text}, SendOpts.from(once("persona")));
+            .deliver({id: `hook-${delivery}`, kind: "event", from, text: m.text}, SendOpts.from(once("persona")));
           scoped
             .sendClient(profileContract, ME)
-            .publish({personaId: to, kind: "event", text: `${d.source}: ${d.text}`}, SendOpts.from(once("feed")));
+            .publish({personaId: to, kind: "event", text: `${m.source}: ${m.text}`}, SendOpts.from(once("feed")));
         }
-        return {accepted: d.id, to};
+        return {accepted: m.id ?? true, to};
       },
     ),
   },

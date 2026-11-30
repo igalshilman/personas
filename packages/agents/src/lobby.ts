@@ -58,7 +58,7 @@ function greeting(persona: {id: string; name: string; role: string}, user: strin
         `👋 ${hi} I'm Support, the team's tech support.`,
         "- You can ask me to change any configuration of this app for you: connect an app, decide which persona may use what, or where updates go.",
         "- You can ask me to add an MCP server, like Notion or Linear: I'll find it, add it and ask you to sign in. I'll figure out the rest.",
-        "- Any other tool can reach the team through the webhook, like Sentry or a Zapier step: I'll register its key and tell you what it sends where.",
+        "- Any other tool can reach the team through the webhook, like Sentry or a Zapier step: I'll make it an API key, and tell you how it sends.",
         "- Keys and passwords never go in the chat: when one's needed, the app asks you for it in a dialog.",
       ].join("\n");
     case "scheduler":

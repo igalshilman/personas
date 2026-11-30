@@ -10,6 +10,7 @@
 // Everything else in state is plain JSON, readable in the Restate UI. State an
 // earlier version sealed still reads with the same APP_SECRET, and is plain
 // again on its next write.
+import {HookKeyMaker} from "@personas/client/hook";
 import {isSealed, Sealer} from "@personas/client/seal";
 import * as restate from "@restatedev/restate-sdk-gen";
 import type {ConversationStore} from "@restatedev/agentlib";
@@ -22,6 +23,8 @@ const transportSecret = process.env.CREDENTIALS_TRANSPORT_KEY;
 
 /** Seals credentials at rest: only this app opens them, right where they're used. */
 export const credentials = secret ? new Sealer(secret, "credentials") : undefined;
+/** Makes the webhook's API keys, and checks them. A new APP_SECRET voids every key. */
+export const hookKeys = secret ? new HookKeyMaker(secret) : undefined;
 /** Opens what the UI server wrapped on the way in. */
 export const transport = transportSecret ? new Sealer(transportSecret, "transport") : undefined;
 
