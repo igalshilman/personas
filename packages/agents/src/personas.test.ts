@@ -7,6 +7,7 @@ import {checkNote, NOTE_LIMIT, showNotes} from "./persona/memory.js";
 import {nextTime} from "./profile/schedule.js";
 import type {Work} from "@personas/client/persona";
 import {MAX_HOPS, turnTools, type TurnContext} from "./persona/tools.js";
+import {undoubled} from "./persona/turn.js";
 import {slackSignatureMatches} from "./sources/verify.js";
 import {Sealer, stateSerde} from "./sealed.js";
 
@@ -137,4 +138,11 @@ test("state is plain JSON; what an earlier version sealed still reads", () => {
   // Sealed, but no secret to open it: an error, never "no value".
   assert.throws(() => stateSerde().deserialize(old));
   assert.throws(() => stateSerde("another-secret-0123456789").deserialize(old));
+});
+
+test("an answer the model's response carried twice is posted once", () => {
+  assert.equal(undoubled("Noted: you're based in Berlin.Noted: you're based in Berlin."), "Noted: you're based in Berlin.");
+  assert.equal(undoubled("The package is complete.\n\nThe package is complete."), "The package is complete.");
+  assert.equal(undoubled("ha ha"), "ha ha");
+  assert.equal(undoubled("Two different parts."), "Two different parts.");
 });

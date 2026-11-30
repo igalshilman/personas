@@ -420,6 +420,21 @@ export function* runTurn(
   }
 }
 
+/**
+ * The answer once, when the model's response carried it twice: the AI SDK
+ * joins every text part of a response, and some responses repeat the answer
+ * in a second part, run together with the first.
+ */
+export function undoubled(text: string): string {
+  const trimmed = text.trim();
+  for (let cut = Math.floor(trimmed.length / 2); cut <= Math.ceil(trimmed.length / 2); cut++) {
+    const first = trimmed.slice(0, cut).trim();
+    // Short answers can repeat on purpose ("ha ha"): only a real answer counts.
+    if (first.length >= 20 && first === trimmed.slice(cut).trim()) return first;
+  }
+  return text;
+}
+
 /** How a turn ended, for the feed and for whoever asked. */
 function endOf(
   result:
@@ -432,7 +447,7 @@ function endOf(
   if (flags.quiet && work.toAll) return {status: "completed", text: result.output ?? "", kind: "quiet"};
   if (result.status !== "completed")
     return {status: result.status, text: result.output ?? result.reason ?? "", kind: "failed"};
-  const text = result.output ?? "";
+  const text = undoubled(result.output ?? "");
   if (flags.failure) return {status: "failed", text: flags.failure, kind: "failed"};
   if (flags.quiet) return {status: "completed", text, kind: "quiet"};
   // A report to a teammate is progress; anything else is done.
