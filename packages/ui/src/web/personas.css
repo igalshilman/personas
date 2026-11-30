@@ -662,3 +662,177 @@ body {
   color: var(--primary-bright);
   font-size: 12px;
 }
+
+/* The task board */
+.board-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.board-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--text-muted);
+}
+.board-head p {
+  margin: 0;
+}
+.board-columns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+@media (max-width: 720px) {
+  /* On a phone the columns stack: backlog first. */
+  .board-columns {
+    grid-template-columns: 1fr;
+  }
+}
+.board-column {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-radius: var(--radius);
+  background: var(--surface-soft);
+  padding: 10px;
+}
+.board-column > header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 650;
+}
+.board-column .empty-copy {
+  margin: 0;
+  color: var(--text-muted);
+}
+.task-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  padding: 10px 12px;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.task-card:hover {
+  border-color: color-mix(in srgb, var(--text) 25%, var(--border));
+}
+.board-column[data-status="done"] .task-card strong {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+.task-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.task-assignee {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: color-mix(in srgb, var(--p, var(--text)) 75%, var(--text));
+  font-weight: 600;
+}
+.task-assignee .persona-initial {
+  width: 20px;
+  height: 20px;
+}
+.task-assignee .persona-initial > svg,
+.task-assignee.unclaimed > svg {
+  width: 13px;
+  height: 13px;
+}
+.task-assignee.unclaimed {
+  color: var(--text-muted);
+}
+.new-task {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.new-task input,
+.new-task textarea {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 8px 10px;
+  color: var(--text);
+  font: inherit;
+}
+.task-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.task-page > .button {
+  align-self: flex-start;
+}
+.task-header h2 {
+  margin: 2px 0 6px;
+}
+.task-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+.segmented {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+.segmented button {
+  border: 0;
+  background: transparent;
+  padding: 5px 12px;
+  color: var(--text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+.segmented button[data-active="true"] {
+  background: var(--surface-raised);
+  color: var(--text);
+  font-weight: 650;
+}
+.task-assign {
+  display: inline-flex;
+  white-space: nowrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+}
+.task-assign select {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 4px 8px;
+  color: var(--text);
+  font: inherit;
+}
+.task-conversation {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.task-event {
+  color: var(--text-muted);
+  font-size: 12px;
+  text-align: center;
+}

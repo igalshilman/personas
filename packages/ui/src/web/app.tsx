@@ -36,6 +36,7 @@ import {
   Hash,
   Hourglass,
   KeyRound,
+  ListTodo,
   LockKeyhole,
   LogIn,
   MessagesSquare,
@@ -83,6 +84,7 @@ import {
   MessageScrollerViewport,
 } from "./components/ui/message-scroller";
 import {renderMarkdown} from "./markdown";
+import {BoardView, TaskView} from "./board";
 import {
   type Approval,
   cancelCredential,
@@ -172,6 +174,10 @@ export function App() {
           <Hash />
           Lobby
         </Tab>
+        <Tab active={state.tab === "board" || state.tab.startsWith("task:")} onClick={() => select("board")}>
+          <ListTodo />
+          Board
+        </Tab>
         <Tab active={state.tab === "feed"} onClick={() => select("feed")}>
           <Activity />
           Activity
@@ -186,6 +192,10 @@ export function App() {
             <LobbyView messages={state.lobby} personas={state.personas} />
             <LobbyComposer personas={state.personas} notify={notify} />
           </>
+        ) : state.tab === "board" ? (
+          <BoardView board={state.board} personas={state.personas} notify={notify} />
+        ) : state.tab.startsWith("task:") ? (
+          <TaskView view={state.tasks[state.tab.slice(5)]} personas={state.personas} notify={notify} />
         ) : state.tab === "approvals" ? (
           state.approvals.length ? (
             <div className="page-scroll">
@@ -253,7 +263,7 @@ function Tab({active, onClick, children}: {active: boolean; onClick: () => void;
   );
 }
 
-function Empty({icon: Icon, title, text}: {icon: LucideIcon; title: string; text?: string}) {
+export function Empty({icon: Icon, title, text}: {icon: LucideIcon; title: string; text?: string}) {
   return (
     <div className="empty-conversation">
       <div className="empty-orbit">
@@ -332,6 +342,7 @@ const WORK: Record<string, {label: string; icon: LucideIcon}> = {
   replies: {label: "Replies", icon: MessagesSquare},
   lobby: {label: "Lobby", icon: Hash},
   slack: {label: "Slack", icon: Hash},
+  task: {label: "Task", icon: ListTodo},
 };
 
 /** What woke the persona, from its heading: "[kind]", "[kind to everyone, from someone]"... */
@@ -1399,9 +1410,9 @@ function look(id: string, name: string): {color: string; Icon: LucideIcon} {
 }
 
 /** The persona's color as a CSS variable, for its tab, chip and messages. */
-const tint = (id: string, name: string) => ({"--p": look(id, name).color}) as CSSProperties;
+export const tint = (id: string, name: string) => ({"--p": look(id, name).color}) as CSSProperties;
 
-function PersonaBadge({id, name, busy}: {id: string; name: string; busy?: boolean}) {
+export function PersonaBadge({id, name, busy}: {id: string; name: string; busy?: boolean}) {
   const {color, Icon} = look(id, name);
   return (
     <span className="persona-initial" data-busy={busy} style={{"--p": color} as CSSProperties} title={name}>

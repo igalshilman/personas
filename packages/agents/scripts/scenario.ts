@@ -110,7 +110,7 @@ function openRow(hex: string): unknown {
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Ana's objects answer only in her scope; services and webhooks are called as they are. */
-const USER_OBJECTS = /^(Profile|Persona|Lobby|World|Thread)\//;
+const USER_OBJECTS = /^(Profile|Persona|Lobby|Board|World|Thread)\//;
 const ANA_SCOPE = scopeOf("ana");
 async function call<T>(path: string, body?: unknown): Promise<T> {
   const target = USER_OBJECTS.test(path) ? `restate/scope/${ANA_SCOPE}/call/${path}` : path;
@@ -619,9 +619,50 @@ await expect("the MCP token is in no state row and no journal entry", async () =
   const control = rows.filter((b) => b.includes("Ship the lobby")).length;
   return rows.every((b) => !b.includes(MCP_TOKEN)) && control > 0 && {control};
 });
+
+console.log("22. The task board: a new task, claimed by the persona it fits");
+type Board = {revision: number; tasks: {id: string; title: string; status: string; assignee?: string; reporter: string}[]};
+type TaskView = {task: {status: string; assignee?: string}; comments: {from: string; text: string; kind?: string}[]};
+const boardBefore = (await call<Changes>("Profile/me/changes")).board;
+const opened = Date.now();
+const taskId = await call<string>("Board/me/create", {title: "Compare competitor pricing", description: "Northwind vs Zephyr, per seat.", reporter: "user"});
+await expect("Scout claims it, and gets a turn of its own to work on it", async () => {
+  const t = (await call<Board>("Board/me/list")).tasks.find((x) => x.id === taskId);
+  const {comments} = await call<TaskView>("Board/me/read", {id: taskId});
+  const claimed = comments.some((c) => c.kind === "event" && c.from === "scout" && c.text === "Claimed it");
+  return t?.assignee === "scout" && t.status !== "backlog" && claimed && {status: t.status};
+});
+await expect("everyone else passes, and posts nothing on the task", async () => {
+  const f = await feed();
+  const passed = ["chief", "support", "scheduler", "inbox"].every((id) =>
+    f.some((e) => e.personaId === id && e.kind === "quiet" && e.at >= opened),
+  );
+  const {comments} = await call<TaskView>("Board/me/read", {id: taskId});
+  const talkers = comments.filter((c) => !c.kind).map((c) => c.from);
+  return passed && talkers.every((from) => from === "scout") && {talkers};
+});
+await expect("a second claim loses: exactly one persona has it", async () => {
+  const second = await call<{claimed: boolean; assignee?: string}>("Board/me/claim", {id: taskId, personaId: "inbox"});
+  return !second.claimed && second.assignee === "scout" && second;
+});
+await expect("only the user or its assignee may move it", async () => {
+  const refused = await call("Board/me/move", {id: taskId, status: "done", by: "inbox"}).then(() => false, () => true);
+  return refused && {refused};
+});
+await call("Board/me/comment", {id: taskId, from: "user", text: "How is it going?"});
+await expect("Ana's comment wakes Scout, which answers on the task and moves it to Done", async () => {
+  const {task, comments} = await call<TaskView>("Board/me/read", {id: taskId});
+  const answer = comments.find((c) => c.from === "scout" && c.text.includes("Northwind Pro"));
+  return task.status === "done" && answer && {status: task.status, answer: answer.text.slice(0, 40)};
+});
+await expect("Ana, the reporter, hears it's done", entry("scout", "done", (t) => t.includes("Compare competitor pricing") && t.includes("moved to done")));
+await expect("`changes` carries the board's revision", async () => {
+  const {board} = await call<Changes>("Profile/me/changes");
+  return board > boardBefore && {board};
+});
 stubMcp.kill();
 
-console.log("22. At rest: state is plain JSON; credentials are sealed");
+console.log("23. At rest: state is plain JSON; credentials are sealed");
 await expect("the app's state reads as JSON, and the saved credentials only as ciphertext", async () => {
   const rows = await sql<{service_name: string; key: string; value: string}>(
     "select service_name, key, value from state where service_name in ('Profile', 'Persona', 'Lobby', 'Thread', 'World')",
@@ -643,12 +684,12 @@ await expect("the app's state reads as JSON, and the saved credentials only as c
     !github.includes(GITHUB_TOKEN) && {rows: rows.length, credential: "sealed"}
   );
 });
-console.log("23. Isolation: Ana's objects answer only in her scope");
+console.log("24. Isolation: Ana's objects answer only in her scope");
 const status = async (url: string) =>
   (await fetch(url, {method: "POST", headers: {"content-type": "application/json"}, body: "{}"})).status;
-await expect("unscoped, her Profile refuses", async () => {
-  const code = await status(`${ingress}/Profile/me/snapshot`);
-  return code === 403 && {code};
+await expect("unscoped, her Profile and board refuse", async () => {
+  const codes = [await status(`${ingress}/Profile/me/snapshot`), await status(`${ingress}/Board/me/list`)];
+  return codes.every((c) => c === 403) && {codes};
 });
 await expect("in Bob's scope, the same keys are Bob's objects: none of Ana's data", async () => {
   const bob = `${ingress}/restate/scope/${scopeOf("bob")}/call`;
@@ -669,7 +710,7 @@ await expect("a persona's tools reach only her World: a researcher outside any s
   return code === 403 && {code};
 });
 
-console.log("24. The feed stays small: chunks, and older entries deleted");
+console.log("25. The feed stays small: chunks, and older entries deleted");
 for (let i = 0; i < 130; i++)
   await call("Profile/me/publish", {personaId: "scout", kind: "quiet", text: `Filler ${i}: ${"x".repeat(400)}`});
 await expect("the feed is chunks, at most 6 of them, and no Profile value is large", async () => {

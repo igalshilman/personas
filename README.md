@@ -130,6 +130,15 @@ Every object lives in its user's scope (see below), so keys don't name the user.
   replies answers there. Work done in the background (a teammate's request, a
   routine, an event) leaves one "Finished …" line in the room, written by the
   app, not the model.
+- **The task board** (`src/board.ts`): a `Board` object per user, with
+  Backlog, Doing and Done. A new task reaches every persona, in a turn that
+  only decides: claim it or pass. Claims are handled one at a time, so exactly
+  one persona gets it, and a claim brings a turn of its own to do the work. The
+  assignee moves the task on and answers its conversation (a comment wakes
+  it); its answers land on the task as comments. The reporter hears as it
+  moves: the user through the feed, a persona when it's done. Each persona
+  sees its open tasks in every prompt, and has `createTask`, `myTasks`,
+  `readTask`, `moveTask` and `commentTask`.
 - **Slack threads.** A message that mentions the app, a DM, or a reply in a
   thread it is in goes to a **`Thread`** object (`src/thread`) keyed
   `<channel>-<threadTs>`. The primary persona answers there, in the thread's
@@ -210,10 +219,14 @@ Every object lives in its user's scope (see below), so keys don't name the user.
 22. An MCP server: adding it asks Ana first, then the app asks for the
     sign-in; Scout's read-only search runs freely, creating a note asks first,
     and the token is in no state row or journal entry.
-23. State is plain JSON; the saved credentials are only ciphertext.
-24. Isolation: unscoped, or from another user's scope, Ana's Profile, personas
-    and lobby answer 403.
-25. The feed stays small: chunks, the oldest deleted, each entry trimmed.
+23. The task board: a new task reaches every persona; Scout claims it, the rest
+    pass, and a second claim loses. Only the user or the assignee moves it. A
+    comment from Ana wakes Scout, which answers on the task and moves it to
+    Done, and Ana hears it.
+24. State is plain JSON; the saved credentials are only ciphertext.
+25. Isolation: unscoped, or from another user's scope, Ana's Profile, personas
+    lobby and board answer 403.
+26. The feed stays small: chunks, the oldest deleted, each entry trimmed.
 
 ## Run it
 
@@ -292,8 +305,8 @@ Profile, personas and lobby, set up the first time they sign in. Three ways in:
 The session is a cookie sealed with `UI_SESSION_SECRET`. You land in the lobby;
 each persona joins with a wave. The top bar holds the views: You (the
 connectors, MCP servers, team, schedules, always-allowed tools, triggers and
-team notes), Approvals (also flagged in the header), the Lobby and Activity.
-Below it, in the lobby and in every chat, the team is a row of circles, each
+team notes), Approvals (also flagged in the header), the Lobby, the Board
+(tap a task for its conversation) and Activity. Below it, in the lobby and in every chat, the team is a row of circles, each
 in its own color and icon: tap one to open that persona's conversation.
 
 The page (`src/web`) is React with the same pieces as the restatedev/agent
@@ -384,6 +397,7 @@ OAuth, for trying it without a real service.
 | `client/src/profile.ts`             | The Profile's contract and the account's types                        |
 | `client/src/persona.ts`             | The persona's contract: work, turns, status                           |
 | `client/src/lobby.ts`               | The lobby's contract                                                  |
+| `client/src/board.ts`               | The task board's contract: tasks and their conversations              |
 | `client/src/thread.ts`, `world.ts`  | The Slack thread's and the sample apps' contracts                     |
 | `client/src/scope.ts`               | One Restate scope per user                                            |
 | `client/src/seal.ts`                | AES-256-GCM sealing, for credentials and the session cookie           |
@@ -395,6 +409,7 @@ OAuth, for trying it without a real service.
 | `agents/src/thread/`                | One Slack thread as its own conversation                              |
 | `agents/src/requests.ts`            | Waits for teammates' replies to a `message`                           |
 | `agents/src/lobby.ts`               | The lobby: one room per user, @mentions wake personas                 |
+| `agents/src/board.ts`               | The task board: claims, moves, comments, the reporter's notifications |
 | `agents/src/scope.ts`               | Calls that stay in the user's scope, and the hook that enforces it    |
 | `agents/src/sealed.ts`              | Credentials sealed with `APP_SECRET`; the state serde                 |
 | `agents/src/researcher.ts`          | A researcher: one topic, one invocation                               |

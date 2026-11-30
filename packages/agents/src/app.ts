@@ -1,4 +1,5 @@
 import {connect, serve} from "@restatedev/restate-sdk";
+import {board} from "./board.js";
 import {lobby} from "./lobby.js";
 import {outbox} from "./outbox.js";
 import {persona} from "./persona/persona.js";
@@ -19,8 +20,9 @@ const services = [
   // Workers a persona fans out to, and the waiting for teammates' replies.
   researcherService,
   requests,
-  // The room where the user and every persona talk in the open.
+  // The room where the user and every persona talk in the open, and the task board.
   lobby,
+  board,
   // The connected apps (sample data), where updates go, and where events come from.
   world,
   outbox,

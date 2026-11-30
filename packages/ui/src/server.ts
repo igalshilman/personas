@@ -33,6 +33,7 @@ import {
   type Settings,
 } from "@personas/client/profile";
 import {lobbyContract, type LobbyMessage} from "@personas/client/lobby";
+import {taskStatus, type Task, type TaskComment} from "@personas/client/board";
 import {CONNECTORS} from "@personas/client/connectors";
 import {protectedResource, readOnlyTools} from "@personas/client/mcp";
 import {Sealer} from "@personas/client/seal";
@@ -88,6 +89,7 @@ type Page = {
 class Account {
   readonly profile;
   readonly lobby;
+  readonly board;
   readonly persona;
   readonly pages = new Set<Page>();
   private latest?: {changes: Changes; at: number};
@@ -95,6 +97,7 @@ class Account {
   private conversations = new Map<string, Conversation>();
   private room?: {start: number; messages: LobbyMessage[]};
   private settings?: {revision: number; value: Settings};
+  private tasks?: {revision: number; value: Task[]};
   private feed: {lastFeed?: string; entries: FeedEntry[]} = {entries: []};
   private provisioned?: Promise<boolean>;
   private polling = false;
@@ -102,7 +105,8 @@ class Account {
   /** Every call of this user's goes into their scope: no other user's objects answer there. */
   readonly scoped;
   constructor(readonly user: string) {
-    ({scoped: this.scoped, profile: this.profile, lobby: this.lobby, persona: this.persona} = forUser(ingress, user));
+    ({scoped: this.scoped, profile: this.profile, lobby: this.lobby, board: this.board, persona: this.persona} =
+      forUser(ingress, user));
   }
 
   /** The user's team, set up the first time they sign in. */
@@ -184,6 +188,12 @@ class Account {
     return this.settings.value;
   }
 
+  /** The board's tasks as of its revision: read once per change, for all of this user's pages. */
+  async tasksAt(revision: number) {
+    if (this.tasks?.revision !== revision) this.tasks = {revision, value: (await this.board.list()).tasks};
+    return this.tasks.value;
+  }
+
   async feedAt(lastFeed: string | undefined) {
     if (this.feed.lastFeed !== lastFeed || !this.feed.entries.length)
       this.feed = {lastFeed, entries: await this.profile.feed({limit: 50})};
@@ -260,6 +270,19 @@ async function update(page: Page, c: Changes, opening = false) {
     const {start, messages} = await account.lobbyFrom(page.have, c.lobby);
     send(page, {type: "lobby", start, messages});
     page.have = start + messages.length;
+    return;
+  }
+  if (page.view === "board") {
+    if (page.have === c.board) return;
+    send(page, {type: "board", revision: c.board, tasks: await account.tasksAt(c.board)});
+    page.have = c.board;
+    return;
+  }
+  if (page.view.startsWith("task:")) {
+    if (page.have === c.board) return;
+    const found = await account.board.read({id: page.view.slice(5)});
+    if (found) send(page, {type: "task", revision: c.board, ...found});
+    page.have = c.board;
     return;
   }
   if (page.view === "feed") {
@@ -561,6 +584,20 @@ const routes: Record<string, Route> = {
       {from: "user", text: text(body.text), hops: 0},
       rpc.opts({idempotencyKey: `ui-lobby-${requestId(body.id)}`}),
     ),
+  "POST /api/task": async ({body, account}) =>
+    account.board.create({title: text(body.title, 120), description: typeof body.description === "string" ? body.description.slice(0, 4000) : "", reporter: "user"}),
+  "POST /api/task/comment": async ({body, account}) =>
+    account.board.comment({id: text(body.id, 20), from: "user", text: text(body.text, 8000), hops: 0}),
+  "POST /api/task/move": async ({body, account}) => {
+    const status = taskStatus.safeParse(body.status);
+    if (!status.success) throw new BadRequest("Expected backlog, doing or done");
+    await account.board.move({id: text(body.id, 20), status: status.data, by: "user"});
+    return {};
+  },
+  "POST /api/task/assign": async ({body, account}) => {
+    await account.board.assign({id: text(body.id, 20), to: await account.knownPersona(body.to), by: "user"});
+    return {};
+  },
   "POST /api/connector": async ({body, account}) => {
     const kind = appKind.safeParse(body.kind);
     if (!kind.success) throw new BadRequest("Unknown connector");
@@ -833,7 +870,8 @@ async function handle(request: IncomingMessage, response: ServerResponse) {
       request.method === "POST" ? new URLSearchParams(await readText(request)).get("code") : url.searchParams.get("code");
     const email = process.env.UI_DEV_EMAIL ?? `dev@${DOMAIN}`;
     if (code !== process.env.UI_PASSCODE || !allowed(email)) return response.writeHead(303, {Location: "/?denied=1"}).end();
-    return signIn(request, response, email, email.split("@")[0]!);
+    const local = email.split("@")[0]!;
+    return signIn(request, response, email, local.charAt(0).toUpperCase() + local.slice(1));
   }
   // An invite link: /invite?code=... signs a colleague in as their guest.
   if (url.pathname === "/invite") {

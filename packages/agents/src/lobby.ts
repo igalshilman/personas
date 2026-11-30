@@ -29,16 +29,45 @@ function* append(message: Omit<LobbyMessage, "n" | "at">): restate.Operation<num
   return count;
 }
 
-/** How each persona says hello when it joins: written, not generated, so joining costs nothing. */
+/**
+ * How each persona says hello when it joins: written, not generated, so joining
+ * costs nothing. Chief, the first to join, walks the user through the app and
+ * the team; the built-ins say what they can do, with examples.
+ */
 function greeting(persona: {id: string; name: string; role: string}, user: string): string {
   const hi = user ? `Hi ${user}!` : "Hi!";
   switch (persona.id) {
     case "chief":
-      return `👋 ${hi} I'm Chief, your chief of staff. Tell me what you need, and I'll build the team for it. To start: where are you based, and what's on your plate this week?`;
+      return [
+        `👋 ${hi} I'm Chief, your chief of staff. I run your day and build your team: tell me what you need, and I'll take it on, or bring in a persona that's good at it.`,
+        "",
+        "Two teammates are here from the start:",
+        "- **@support** sets up this app for you: connects your apps, adds tools like Notion through MCP, and changes any setting.",
+        "- **@scheduler** takes anything recurring or for later: a daily brief, a weekly check, a reminder.",
+        "",
+        "How to work with us:",
+        "- **Here in the lobby**, write to everyone, or @mention one of us.",
+        "- **On the Board**, add a task: the persona it fits claims it and keeps you posted.",
+        "- **In Approvals**, anything that others would see, like an email or a post, waits for your OK.",
+        "- **Tap a circle** above to chat with one of us directly.",
+        "",
+        "To start: where are you based, and what's on your plate this week?",
+      ].join("\n");
     case "support":
-      return `👋 ${hi} I'm Support. Ask me to connect your apps or change any setting.`;
+      return [
+        `👋 ${hi} I'm Support, the team's tech support.`,
+        "- You can ask me to change any configuration of this app for you: connect an app, decide which persona may use what, or where updates go.",
+        "- You can ask me to add an MCP server, like Notion or Linear: I'll find it, add it and ask you to sign in. I'll figure out the rest.",
+        "- Keys and passwords never go in the chat: when one's needed, the app asks you for it in a dialog.",
+      ].join("\n");
     case "scheduler":
-      return `👋 ${hi} I'm Scheduler. Anything recurring or for later, a daily brief or a reminder, I'll schedule it.`;
+      return [
+        `👋 ${hi} I'm Scheduler. Anything recurring or for later goes through me, for example:`,
+        "- \"Every weekday at 8, a brief of my day.\"",
+        "- \"Remind me Friday to send the invoices.\"",
+        "- \"Check flight prices to Lisbon every 6 hours.\"",
+        "Tell me what, who does it and when. I'll ask you before anything starts running on its own.",
+      ].join("\n");
     default: {
       const intro = persona.role.split(/(?<=\.)\s/)[0] ?? "";
       return `👋 ${hi} I'm ${persona.name}, just joined the team. ${intro}`.trim();

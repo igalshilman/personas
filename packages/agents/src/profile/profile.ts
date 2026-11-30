@@ -67,6 +67,7 @@ const PRELOAD = [
   "revisions",
   "revision",
   "lobby",
+  "board",
   "credentials",
   "credentialRequests",
   "mcpServers",
@@ -132,6 +133,8 @@ type State = {
   revision: number;
   /** How many messages the lobby has had, as it last reported. */
   lobby: number;
+  /** The task board's revision, as it last reported. */
+  board: number;
   /** Credentials sealed with the app's credential key, and what anyone may see of them. */
   credentials: Partial<Record<AppKind, SavedCredential>>;
   credentialRequests: Record<string, CredentialRequest>;
@@ -393,6 +396,11 @@ export const profile = restate.implement(profileContract, {
       return saved ? {sealed: saved.sealed, via: saved.via} : null;
     },
 
+    *boardChanged({revision}) {
+      if (revision <= ((yield* get("board")) ?? 0)) return;
+      set("board", revision);
+      yield* bump();
+    },
     *lobbyChanged({messages}) {
       if (messages <= ((yield* get("lobby")) ?? 0)) return;
       set("lobby", messages);
@@ -504,6 +512,7 @@ export const profile = restate.implement(profileContract, {
         approvals: Object.values((yield* get("approvals")) ?? {}),
         lastFeed: (yield* get("feed/meta"))?.lastId,
         lobby: (yield* get("lobby")) ?? 0,
+        board: (yield* get("board")) ?? 0,
         credentialRequests: yield* shownRequests(),
       };
     },

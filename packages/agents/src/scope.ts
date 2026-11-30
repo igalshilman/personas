@@ -21,7 +21,7 @@ export function inScope(): restate.ScopedOperations {
 }
 
 /** The objects that belong to one user: they exist only inside a user's scope. */
-const OWNED = new Set(["Profile", "Persona", "Lobby", "World", "Thread"]);
+const OWNED = new Set(["Profile", "Persona", "Lobby", "Board", "World", "Thread"]);
 /** Services that run for a user, called from inside their scope. */
 const SCOPED = new Set(["Requests", "Researcher", "Outbox"]);
 

@@ -3,6 +3,7 @@
 // it has; the server pushes only what's new. Sending, approving and loading
 // older messages are plain requests.
 import type {LobbyMessage} from "@personas/client/lobby";
+import type {Task, TaskComment, TaskStatus} from "@personas/client/board";
 
 export type ToolResult = {status?: string; message?: string} | unknown;
 export type Message =
@@ -24,7 +25,7 @@ export type Approval = {
 };
 export type FeedEntry = {id: string; at: number; personaId?: string; kind: string; text: string};
 export type Pending = {id: string; text: string; at: number};
-export type {LobbyMessage};
+export type {LobbyMessage, Task, TaskComment, TaskStatus};
 export type Field = {key: string; label: string; secret: boolean};
 /** A credential dialog: one a persona waits for (with its code), or one opened from the page. */
 export type CredentialDialog = {
@@ -83,6 +84,10 @@ export type State = {
   /** `loaded`: the server has sent it once, even if empty. */
   feed: {last: string; entries: FeedEntry[]; loaded: boolean};
   lobby: {start: number; messages?: LobbyMessage[]; pending: Pending[]};
+  /** The task board, as of its revision; -1 until the server sends it. */
+  board: {revision: number; tasks: Task[]};
+  /** Each task opened, with its conversation, as of the board's revision. */
+  tasks: Record<string, {revision: number; task: Task; comments: TaskComment[]}>;
   settings?: Settings;
   /** Credentials personas wait for: each opens the dialog. */
   credentialRequests: CredentialDialog[];
@@ -105,6 +110,8 @@ let state: State = {
   views: {},
   feed: {last: "", entries: [], loaded: false},
   lobby: {start: 0, pending: []},
+  board: {revision: -1, tasks: []},
+  tasks: {},
   credentialRequests: [],
   oauth: [],
 };
@@ -150,6 +157,8 @@ let retry = 0;
 
 function have(tab: string): number | string {
   if (tab === "feed") return state.feed.last;
+  if (tab === "board") return state.board.revision;
+  if (tab.startsWith("task:")) return state.tasks[tab.slice(5)]?.revision ?? -1;
   if (tab === "lobby") return state.lobby.messages ? state.lobby.start + state.lobby.messages.length : -1;
   const view = state.views[tab];
   return view?.messages ? view.start + view.messages.length : -1;
@@ -220,6 +229,8 @@ type ServerMessage =
   | {type: "feed"; last: string; entries: FeedEntry[]}
   | {type: "conversation"; id: string; start: number; messages: Message[]}
   | {type: "lobby"; start: number; messages: LobbyMessage[]}
+  | {type: "board"; revision: number; tasks: Task[]}
+  | {type: "task"; revision: number; task: Task; comments: TaskComment[]}
   | {type: "settings"; settings: Settings}
   | {type: "error"; message: string};
 
@@ -240,7 +251,7 @@ function apply(message: ServerMessage) {
       oauth: message.oauth ?? [],
     });
     const {tab, personas} = state;
-    if (!tab || (!VIEWS.has(tab) && !personas.some((p) => p.id === tab))) select("lobby");
+    if (!tab || (!VIEWS.has(tab) && !tab.startsWith("task:") && !personas.some((p) => p.id === tab))) select("lobby");
   } else if (message.type === "feed") {
     change({feed: {last: message.last, entries: message.entries, loaded: true}});
   } else if (message.type === "conversation") {
@@ -268,6 +279,11 @@ function apply(message: ServerMessage) {
         pending: room.pending.filter((p) => !mine.has(p.text) && Date.now() - p.at < 120_000),
       },
     });
+  } else if (message.type === "board") {
+    change({board: {revision: message.revision, tasks: message.tasks}});
+  } else if (message.type === "task") {
+    const {revision, task, comments} = message;
+    change({tasks: {...state.tasks, [task.id]: {revision, task, comments}}});
   } else if (message.type === "settings") {
     change({settings: message.settings});
   } else if (message.type === "error") {
@@ -277,7 +293,7 @@ function apply(message: ServerMessage) {
 }
 
 /** The views that aren't a persona. */
-export const VIEWS = new Set(["lobby", "approvals", "feed", "you"]);
+export const VIEWS = new Set(["lobby", "board", "approvals", "feed", "you"]);
 
 // ---- Actions ----
 export function select(tab: string) {
@@ -307,6 +323,12 @@ export async function postLobby(text: string) {
     throw error;
   }
 }
+
+export const createTask = (title: string, description: string) =>
+  api<string>("POST", "/api/task", {title, description});
+export const commentTask = (id: string, text: string) => api("POST", "/api/task/comment", {id, text});
+export const moveTask = (id: string, status: TaskStatus) => api("POST", "/api/task/move", {id, status});
+export const assignTask = (id: string, to: string) => api("POST", "/api/task/assign", {id, to});
 
 export const dismissError = () => change({error: undefined});
 export const openDialog = (dialog: CredentialDialog) => change({dialog});

@@ -212,6 +212,8 @@ export type Changes = {
   lastFeed?: string;
   /** How many messages the lobby has had. */
   lobby: number;
+  /** The task board's revision: it moves with every change to a task. */
+  board: number;
   /** Credentials a persona waits for: the app asks for them in a dialog. */
   credentialRequests: (Omit<CredentialRequest, "invocationId" | "signalName"> & {
     name: string;
@@ -283,6 +285,7 @@ export const profileContract = restate.iface.object("Profile", {
   // Personas report each change to their conversation; consumers poll `changes`.
   changed: json<PersonaRevision & {personaId: string}, void>({description: "Internal."}),
   lobbyChanged: json<{messages: number}, void>({description: "Internal."}),
+  boardChanged: json<{revision: number}, void>({description: "Internal."}),
 
   // Events and outputs.
   ingest: json<AppEvent, void>({description: "An event from a webhook."}),

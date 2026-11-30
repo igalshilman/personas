@@ -15,6 +15,9 @@ export const scriptedModel = journaledModel(async (request) => {
   if (last?.role === "user" && last.content.startsWith("The run stopped"))
     return final("Stopped before finishing; nothing was changed.");
   const name = /^You are (\w+), one of/.exec(instructions)?.[1];
+  // A task on the board: Scout takes pricing work; everyone else passes.
+  const task = /^\[task (t\d+)( to everyone,)?/.exec(turn.input);
+  if (name && task) return onTask(name, task[1]!, !!task[2], turn);
   // A lobby message to everyone: Chief answers it; the others pass.
   if (name && name !== "Chief" && turn.input.startsWith("[lobby to everyone")) {
     if (!turn.called("pass")) return calls(turn, [["pass", {}]]);
@@ -317,3 +320,20 @@ function reportText(result: unknown): string {
 }
 
 const textOf = (value: unknown) => (typeof value === "string" ? value : JSON.stringify(value));
+
+/** Work on a task: a new one is claimed by Scout if it's about pricing; Scout finishes what it holds. */
+function onTask(name: string, id: string, isNew: boolean, turn: Turn): ModelResponse {
+  if (isNew) {
+    if (name === "Scout" && /pricing/i.test(turn.input)) {
+      if (!turn.called("claimTask")) return calls(turn, [["claimTask", {}]]);
+      return final("claimed");
+    }
+    if (!turn.called("pass")) return calls(turn, [["pass", {}]]);
+    return final("pass");
+  }
+  if (name === "Scout") {
+    if (!turn.called("moveTask")) return calls(turn, [["moveTask", {id, status: "done"}]]);
+    return final("Done: Northwind Pro is $29 per user per month, Zephyr $24. Details in my notes.");
+  }
+  return final("Noted.");
+}

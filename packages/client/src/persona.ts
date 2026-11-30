@@ -6,7 +6,7 @@ import * as restate from "@restatedev/restate-sdk-gen";
 import type {Message} from "@restatedev/agentlib";
 import {z} from "zod";
 
-export type WorkKind = "chat" | "routine" | "event" | "request" | "replies" | "slack" | "lobby";
+export type WorkKind = "chat" | "routine" | "event" | "request" | "replies" | "slack" | "lobby" | "task";
 export type Work = {
   id: string;
   kind: WorkKind;
@@ -15,10 +15,12 @@ export type Work = {
   from?: string;
   /** How many teammate messages led to this work. Caps chains of messages. */
   hops?: number;
-  /** Work that began in the lobby: its answers go back there. */
-  origin?: "lobby";
-  /** A lobby message to no one in particular: every persona gets it, and may pass. */
+  /** Work that began in the lobby or on a task: its answers go back there. */
+  origin?: "lobby" | "task";
+  /** A lobby message to no one in particular, or a new task: every persona gets it, and may pass. */
   toAll?: boolean;
+  /** For task work: the task on the board it's about. Its answer is a comment there. */
+  taskId?: string;
 };
 
 export type Outcome = {

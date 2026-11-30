@@ -21,6 +21,7 @@ import {requestsContract, type ReplyTo} from "../requests.js";
 import {probeAuth, readOnlyTools} from "@personas/client/mcp";
 import {waitForCredential} from "./mcp.js";
 import {lobbyContract} from "@personas/client/lobby";
+import {boardContract, taskStatus, type Task, type TaskComment} from "@personas/client/board";
 import {BUILTINS, CONNECTORS} from "../profile/builtins.js";
 import {researcherContract} from "../researcher.js";
 import {personaContract, type Work} from "@personas/client/persona";
@@ -55,6 +56,10 @@ export type TurnContext = {
   recent: Snapshot["recent"];
   /** For a message in the lobby: the room's latest lines, as data. */
   lobby?: {from: string; text: string}[];
+  /** For work on a task: the task and its latest comments, as data. */
+  task?: {task: Task; comments: TaskComment[]};
+  /** The open tasks this persona is part of: assigned to it, or opened by it. */
+  tasks?: Task[];
 };
 
 export type LastRun = {at: string; found: string};
@@ -68,6 +73,9 @@ export const MAX_HOPS = 2;
 /** The tools for this turn: granted, connected apps, plus team tools. */
 export function turnTools(snapshot: Snapshot, context: TurnContext, flags: TurnFlags) {
   const {persona: me, userId, work, place} = context;
+  // A new task on the board: this turn only decides, claim or pass. A claim
+  // brings a turn of its own to do the work, with every tool.
+  if (isNewTask(work)) return claimOrPass(userId, me.id, work.taskId, flags, !context.task?.task.assignee);
   const tools: Record<string, Tool<TurnContext>> = {};
   for (const app of snapshot.apps)
     if (me.grants.includes(app))
@@ -99,18 +107,20 @@ export function turnTools(snapshot: Snapshot, context: TurnContext, flags: TurnF
   );
   if (teammates.length > 0 && (work.hops ?? 0) < MAX_HOPS)
     tools.message = message(userId, me, teammates, (work.hops ?? 0) + 1, replyTo);
-  // A message to everyone in the lobby: a persona it doesn't concern stays quiet.
+  // A message to everyone in the lobby: a persona it doesn't concern stays
+  // quiet. The primary always answers.
   if (work.kind === "lobby" && work.toAll && !me.primary)
     tools.pass = tool({
       description:
-        "Call this when a lobby message to everyone isn't for you and you have nothing useful " +
-        "to add. Nothing is posted.",
+        "Call this when a lobby message to everyone isn't for you and you have nothing " +
+        "useful to add. Nothing is posted.",
       input: z.object({}),
       *execute() {
         flags.quiet = true;
         return "You pass; nothing is posted. End your turn with the one word: pass.";
       },
     });
+  if (place.kind === "persona") Object.assign(tools, boardTools(userId, me.id, work));
   // How a routine or an event ends: quietly, or as a failure the user hears about.
   if (work.kind === "routine" || work.kind === "event")
     tools.noUpdate = tool({
@@ -555,9 +565,121 @@ function adminTools(userId: string): Record<string, Tool<TurnContext>> {
   };
 }
 
-/** Work started in the lobby, or handed on from it, carries its way back there. */
-const lobbyOrigin = (context: TurnContext) =>
-  context.work.kind === "lobby" || context.work.origin === "lobby" ? {origin: "lobby" as const} : {};
+/** A new task on the board, which every persona heard about. */
+export const isNewTask = (work: Work): work is Work & {taskId: string} =>
+  work.kind === "task" && !!work.toAll && !!work.taskId;
+
+/**
+ * The tools of a turn that decides whether to take a new task. Claims are
+ * taken one at a time, so exactly one persona gets it. The task's ID comes
+ * from the work, not the model.
+ */
+function claimOrPass(
+  userId: string,
+  me: string,
+  taskId: string,
+  flags: TurnFlags,
+  open: boolean,
+): Record<string, Tool<TurnContext>> {
+  // Either way, the decision itself posts nothing.
+  flags.quiet = true;
+  const pass = tool({
+    description: "Leave the task to a teammate whose role fits it better.",
+    input: z.object({}),
+    *execute() {
+      return "You pass. End your turn with the one word: pass.";
+    },
+  });
+  if (!open) return {pass};
+  return {
+    pass,
+    claimTask: tool({
+      description: "Take the task: it's yours to move forward. You get a turn to work on it right after.",
+      input: z.object({}),
+      *execute() {
+        const {claimed, assignee} = yield* inScope().client(boardContract, userId).claim({id: taskId, personaId: me});
+        return claimed
+          ? "It's yours. End your turn now with the one word: claimed. You'll work on it next."
+          : `${assignee} took it first. End your turn with the one word: pass.`;
+      },
+    }),
+  };
+}
+
+/** The board, as a persona works with it. Who acts is always this persona. */
+function boardTools(userId: string, me: string, work: Work): Record<string, Tool<TurnContext>> {
+  const board = () => inScope().client(boardContract, userId);
+  const hops = work.hops ?? 0;
+  return {
+    createTask: tool({
+      description:
+        "Put a task on the board's backlog for the team: every persona hears about it, and " +
+        "the one it fits claims it. You're its reporter: you hear when it's done.",
+      input: z.object({title: z.string().min(1).max(120), description: z.string().max(4000).default("")}),
+      *execute({title, description}) {
+        const id = yield* board().create({title, description, reporter: me});
+        return `Task ${id} is in the backlog.`;
+      },
+    }),
+    myTasks: tool({
+      description: "The tasks you're part of: assigned to you, or opened by you, with their status.",
+      input: z.object({}),
+      *execute() {
+        const {tasks} = yield* board().list();
+        return tasks
+          .filter((t) => t.assignee === me || t.reporter === me)
+          .map(({id, title, status, assignee, reporter}) => ({id, title, status, assignee: assignee ?? null, reporter}));
+      },
+    }),
+    readTask: tool({
+      description: "A task on the board, with its conversation.",
+      input: z.object({id: z.string().min(1)}),
+      *execute({id}) {
+        return (yield* board().read({id})) ?? `No task ${id}.`;
+      },
+    }),
+    moveTask: tool({
+      description: "Move one of your tasks: to doing when you start, to done when it's finished.",
+      input: z.object({id: z.string().min(1), status: taskStatus}),
+      *execute({id, status}) {
+        yield* board().move({id, status, by: me});
+        return `Task ${id} is in ${status}.`;
+      },
+    }),
+    commentTask: tool({
+      description:
+        "Comment on a task: progress, a question, an answer. Its assignee hears about it. " +
+        "Your final answer on the task you're working on is posted there anyway.",
+      input: z.object({id: z.string().min(1), text: z.string().min(1).max(8000)}),
+      *execute({id, text}) {
+        // The task this turn answers gets the final answer: one comment, not two.
+        if (id === work.taskId && (work.kind === "task" || work.origin === "task"))
+          return "Your final answer is posted on this task: say it there instead.";
+        yield* board().comment({id, from: me, text, hops});
+        return "Commented.";
+      },
+    }),
+  };
+}
+
+/** The task and its latest comments, as the prompt shows them. */
+export function showTask({task, comments}: {task: Task; comments: TaskComment[]}): string {
+  const lines = comments.slice(-15).map((c) => `<${c.from}> ${JSON.stringify(c.text)}`);
+  return (
+    `Task ${task.id}: ${JSON.stringify(task.title)} (${task.status}, ` +
+    `assigned to ${task.assignee ?? "no one"}, reported by ${task.reporter})\n` +
+    `Description: ${JSON.stringify(task.description)}\n` +
+    (lines.length ? `Its conversation, newest last:\n${lines.join("\n")}` : "No comments yet.")
+  );
+}
+
+/** Work started in the lobby or on a task, or handed on from one, carries its way back there. */
+const lobbyOrigin = (context: TurnContext) => {
+  const {work} = context;
+  if (work.kind === "lobby" || work.origin === "lobby") return {origin: "lobby" as const};
+  if ((work.kind === "task" || work.origin === "task") && work.taskId) return {origin: "task" as const, taskId: work.taskId};
+  return {};
+};
 
 /** A note's key: a slug, so it can't break the prompt's list of notes. */
 const noteKey = z

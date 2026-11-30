@@ -74,7 +74,11 @@ void test("which tools a turn gets", () => {
         },
         {},
       ),
-    ).sort();
+    )
+      // Every persona has the board's tools in its own turns: shown apart below.
+      .filter((name) => !BOARD.includes(name))
+      .sort();
+  const BOARD = ["commentTask", "createTask", "moveTask", "myTasks", "readTask"];
   assert.ok(tools(team[0]!).includes("ask"));
   // Only the primary builds the team.
   assert.ok(tools(team[0]!).includes("createPersona"));
@@ -91,6 +95,12 @@ void test("which tools a turn gets", () => {
   assert.deepEqual(tools(team[2]!, {kind: "routine"}), ["message", "noUpdate", "reportFailure"]);
   // A lobby turn can hand work on too: its replies find their way back to the lobby.
   assert.ok(tools(team[2]!, {kind: "lobby", from: "user"}).includes("message"));
+  // A new task, unclaimed: anyone may claim it or pass, the primary too.
+  const newTask = {kind: "task" as const, taskId: "t1", toAll: true, from: "user"};
+  assert.ok(["claimTask", "pass"].every((t) => tools(team[0]!, newTask).includes(t)));
+  assert.ok(["claimTask", "pass"].every((t) => tools(team[2]!, newTask).includes(t)));
+  // A lobby message to everyone: the primary always answers.
+  assert.ok(!tools(team[0]!, {kind: "lobby", toAll: true}).includes("pass"));
 });
 
 void test("notes: capped, replaced in place, shown as data", () => {

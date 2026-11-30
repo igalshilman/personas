@@ -15,8 +15,10 @@ import {inScope} from "./scope.js";
 export type ReplyTo = {object: "Persona" | "Thread"; key: string};
 
 export type Request = {
-  /** Work handed on from a lobby conversation: the replies are answered there. */
-  origin?: "lobby";
+  /** Work handed on from the lobby or a task: the replies are answered there. */
+  origin?: "lobby" | "task";
+  /** The task, for work handed on from one. */
+  taskId?: string;
   id: string;
   userId: string;
   from: string;
@@ -35,7 +37,8 @@ export const requestsContract = restate.iface.service("Requests", {
 
 export const requests = restate.implement(requestsContract, {
   handlers: {
-    *collect({id, userId, from, to, request, hops, replyTo, origin}) {
+    *collect({id, userId, from, to, request, hops, replyTo, origin, taskId}) {
+      const back = {...(origin ? {origin} : {}), ...(taskId ? {taskId} : {})};
       const calls = to.map((teammate) =>
         inScope().client(personaContract, personaKey(teammate)).deliver({
           id: `${id}/${teammate}`,
@@ -43,9 +46,9 @@ export const requests = restate.implement(requestsContract, {
           from,
           text: request,
           hops,
-          // Work that began in the lobby stays lobby work down the chain: whoever
-          // gets the replies answers there.
-          ...(origin ? {origin} : {}),
+          // Work that began in the lobby or on a task stays so down the chain:
+          // whoever gets the replies answers there.
+          ...back,
         }),
       );
       const first = yield* restate.select({
@@ -71,7 +74,7 @@ export const requests = restate.implement(requestsContract, {
         // Not one less: a reply counts as a hop too, so two personas can't keep
         // messaging back and forth.
         hops,
-        ...(origin ? {origin} : {}),
+        ...back,
       };
       const opts = SendOpts.from<Work>({idempotencyKey: work.id});
       if (replyTo.object === "Thread")

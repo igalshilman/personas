@@ -37,6 +37,7 @@ export const RESERVED = new Set([
   ...BUILTINS.map((p) => p.id),
   "feed",
   "lobby",
+  "board",
   "approvals",
   "you",
   "settings",
