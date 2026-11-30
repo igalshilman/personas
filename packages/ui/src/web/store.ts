@@ -66,6 +66,7 @@ export type Settings = {
     credential?: {via: "token" | "oauth"; hint: string; savedAt: number};
   }[];
   routines: {id: string; personaId: string; instruction: string; next: string; when: unknown}[];
+  hooks: {scope: string; keys: {id: string; name: string; publicKey: string; to?: string; addedAt: number}[]};
 };
 export type View = {start: number; messages?: Message[]; pending: Pending[]};
 
@@ -348,6 +349,9 @@ export const setConnector = (kind: string, connected: boolean) =>
 export const cancelSchedule = (id: string) => api("POST", "/api/schedule/cancel", {id});
 export const setRule = (tool: string, rule: "allow" | "ask") => api("POST", "/api/rule", {tool, rule});
 export const forgetNote = (key: string) => api("POST", "/api/note/forget", {key});
+export const addHookKey = (key: {name: string; publicKey: string; to?: string}) =>
+  api<{id: string}>("POST", "/api/hook-key", key);
+export const removeHookKey = (id: string) => api("POST", "/api/hook-key/remove", {id});
 
 export const stop = (personaId: string) => api("POST", "/api/interrupt", {persona: personaId});
 

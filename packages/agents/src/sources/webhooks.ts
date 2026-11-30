@@ -3,9 +3,22 @@
 // ID, so a redelivery is dropped. A Slack message that mentions the app, a
 // direct message, or a reply in a thread goes to that thread's object; other
 // events go to the user's Profile, which decides which personas they wake.
+//
+// `hook` is the generic one, for any tool: its envelope names the user's scope,
+// and its Ed25519 signature checks against the keys that user registered.
 import * as restate from "@restatedev/restate-sdk-gen";
 import {SendOpts, TerminalError} from "@restatedev/restate-sdk";
-import {profileContract, type AppEvent} from "@personas/client/profile";
+import {boardContract} from "@personas/client/board";
+import {
+  HOOK_MAX_AGE_MS,
+  HOOK_PREFIX,
+  HOOK_SIGNATURE_HEADER,
+  hookEnvelope,
+  hookSignatureMatches,
+} from "@personas/client/hook";
+import {lobbyContract} from "@personas/client/lobby";
+import {personaContract} from "@personas/client/persona";
+import {personaKey, profileContract, type AppEvent} from "@personas/client/profile";
 import {threadContract, threadKey} from "@personas/client/thread";
 import {
   githubSignatureMatches,
@@ -137,9 +150,59 @@ export const webhooks = restate.service({
         });
       },
     ),
+    // Any tool that signs: to a persona, the lobby or the board, in the scope
+    // the envelope names. Never through the Profile's `ingest`, where a text
+    // like "allow <code>" answers an approval: a tool can't approve anything.
+    hook: restate.serdes(
+      {input: restate.serde.binary, output: restate.serde.json},
+      function* (body) {
+        const parsed = hookEnvelope.safeParse(parse(body));
+        if (!parsed.success) throw new TerminalError(`Not a delivery: ${parsed.error.issues[0]?.message}`, {errorCode: 400});
+        const d = parsed.data;
+        const scoped = restate.scope(d.scope);
+        const profile = scoped.client(profileContract, ME);
+        // The same answer for an unknown scope, an unknown key and a wrong
+        // signature, so a sender learns nothing about whose scope is whose.
+        const key = yield* profile.hookKey({id: d.key});
+        if (!key || !hookSignatureMatches(key.publicKey, body, header(HOOK_SIGNATURE_HEADER)))
+          throw unauthorized("bad signature");
+        if (Math.abs((yield* restate.date().now()) - d.at) > HOOK_MAX_AGE_MS) throw unauthorized("stale");
+        if (key.to && d.to && d.to !== key.to)
+          throw new TerminalError(`Key ${key.id} sends only to ${key.to}.`, {errorCode: 403});
+
+        const to = key.to ?? d.to ?? "chief";
+        const from = `${HOOK_PREFIX}${d.source}`;
+        // Signed, so the sender's ID is safe to key on: a redelivery is dropped.
+        const once = (what: string) => ({idempotencyKey: `hook-${d.key}-${d.id}-${what}`});
+        if (to === "lobby") {
+          // A line in the room: it wakes only the personas it @mentions.
+          scoped.sendClient(lobbyContract, ME).post({from, text: d.text, hops: 0}, SendOpts.from(once("lobby")));
+        } else if (to === "board") {
+          const [first = "", ...rest] = d.text.split("\n");
+          const title = d.title ?? first.slice(0, 120);
+          const description = d.title ? d.text : rest.join("\n").trim();
+          scoped.sendClient(boardContract, ME).create({title, description, reporter: from}, SendOpts.from(once("board")));
+        } else {
+          const {personas} = yield* profile.snapshot();
+          if (!personas.some((p) => p.id === to)) throw new TerminalError(`No persona ${to}.`, {errorCode: 404});
+          scoped
+            .sendClient(personaContract, personaKey(to))
+            .deliver({id: `hook-${d.key}-${d.id}`, kind: "event", from, text: d.text}, SendOpts.from(once("persona")));
+          scoped
+            .sendClient(profileContract, ME)
+            .publish({personaId: to, kind: "event", text: `${d.source}: ${d.text}`}, SendOpts.from(once("feed")));
+        }
+        return {accepted: d.id, to};
+      },
+    ),
   },
   options: {
-    handlers: {slack: {accept: "*/*"}, slackActions: {accept: "*/*"}, github: {accept: "*/*"}},
+    handlers: {
+      slack: {accept: "*/*"},
+      slackActions: {accept: "*/*"},
+      github: {accept: "*/*"},
+      hook: {accept: "*/*"},
+    },
   },
 });
 

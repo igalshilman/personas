@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import {createHmac} from "node:crypto";
+import {createHmac, createPublicKey, generateKeyPairSync} from "node:crypto";
 import test from "node:test";
+import {HOOK_SIGNATURE_HEADER, hookEnvelope, hookSignatureMatches, newHookKeyPair, publicKeyOf, signHook} from "@personas/client/hook";
 import {grant, type Persona, type Snapshot} from "@personas/client/profile";
 import {parseAnswer} from "./profile/answers.js";
 import {checkNote, NOTE_LIMIT, showNotes} from "./persona/memory.js";
@@ -145,4 +146,29 @@ test("an answer the model's response carried twice is posted once", () => {
   assert.equal(undoubled("The package is complete.\n\nThe package is complete."), "The package is complete.");
   assert.equal(undoubled("ha ha"), "ha ha");
   assert.equal(undoubled("Two different parts."), "Two different parts.");
+});
+
+test("webhook signatures: the body exactly as sent, with the registered key only", () => {
+  const sender = newHookKeyPair();
+  const other = newHookKeyPair();
+  const {body, headers} = signHook(sender.privateKey, {scope: `u${"0".repeat(32)}`, key: "k1", id: "d1", source: "sentry", text: "Error rate up"});
+  const signature = headers[HOOK_SIGNATURE_HEADER]!;
+  const bytes = Buffer.from(body);
+  assert.ok(hookSignatureMatches(sender.publicKey, bytes, signature));
+  assert.ok(!hookSignatureMatches(other.publicKey, bytes, signature));
+  assert.ok(!hookSignatureMatches(sender.publicKey, Buffer.from(body.replace("sentry", "stripe")), signature));
+  assert.ok(!hookSignatureMatches(sender.publicKey, bytes, "not-a-signature"));
+  assert.ok(hookEnvelope.safeParse(JSON.parse(body)).success);
+  // Re-serialized JSON isn't what was signed: whitespace alone breaks it.
+  assert.ok(!hookSignatureMatches(sender.publicKey, Buffer.from(JSON.stringify(JSON.parse(body), null, 1)), signature));
+});
+
+test("a webhook key reads as PEM or base64, and only Ed25519", () => {
+  const {publicKey} = newHookKeyPair();
+  const pem = createPublicKey({key: {kty: "OKP", crv: "Ed25519", x: publicKey}, format: "jwk"}).export({format: "pem", type: "spki"}).toString();
+  assert.equal(publicKeyOf(pem), publicKey);
+  assert.equal(publicKeyOf(Buffer.from(publicKey, "base64url").toString("base64")), publicKey);
+  const rsa = generateKeyPairSync("rsa", {modulusLength: 2048}).publicKey.export({format: "pem", type: "spki"}).toString();
+  assert.throws(() => publicKeyOf(rsa));
+  assert.throws(() => publicKeyOf("short"));
 });

@@ -15,6 +15,7 @@ import {
   type TaskComment,
   type TaskStatus,
 } from "@personas/client/board";
+import {HOOK_PREFIX} from "@personas/client/hook";
 import {personaContract, type Work} from "@personas/client/persona";
 import {personaKey, profileContract} from "@personas/client/profile";
 import {stateJson} from "./sealed.js";
@@ -63,7 +64,8 @@ function wake(personaId: string, work: Omit<Work, "kind">) {
 
 /**
  * Tells the reporter how the task moved: the user through the feed (and their
- * phone), a persona once it's done. Not when they did it themselves.
+ * phone), a persona once it's done. Not when they did it themselves, and not a
+ * tool that opened it through the webhook: it isn't there to hear.
  */
 function* notifyReporter(t: Task, by: string, text: string, ref: string) {
   if (t.reporter === by) return;
@@ -71,7 +73,7 @@ function* notifyReporter(t: Task, by: string, text: string, ref: string) {
     inScope()
       .sendClient(profileContract, restate.handlerRequest().key!)
       .publish({personaId: by === "user" ? undefined : by, kind: t.status === "done" ? "done" : "update", text: `${t.title}: ${text}`});
-  } else if (t.status === "done") {
+  } else if (t.status === "done" && !t.reporter.startsWith(HOOK_PREFIX)) {
     // At the end of the chain: the reporter's answer comments, but wakes no one.
     wake(t.reporter, {id: `task-${t.id}-${ref}-${t.reporter}`, taskId: t.id, from: by, text, hops: TASK_HOPS});
   }

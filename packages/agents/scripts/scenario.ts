@@ -12,6 +12,7 @@ import {createHmac} from "node:crypto";
 import {createServer} from "node:http";
 import {connect} from "node:net";
 import type {Changes, FeedEntry, Settings} from "@personas/client/profile";
+import {newHookKeyPair, signHook, type HookEnvelope} from "@personas/client/hook";
 import {Sealer} from "@personas/client/seal";
 import {scopeOf} from "@personas/client/scope";
 import {sampleWorld} from "../src/world/fixtures.js";
@@ -662,7 +663,63 @@ await expect("`changes` carries the board's revision", async () => {
 });
 stubMcp.kill();
 
-console.log("23. At rest: state is plain JSON; credentials are sealed");
+console.log("23. The webhook: any tool that signs, into the scope it names");
+const relay = newHookKeyPair();
+const sentryKey = await call<{id: string}>("Profile/me/addHookKey", {name: "Sentry relay", publicKey: relay.publicKey});
+type Delivery = Omit<HookEnvelope, "at" | "scope" | "key"> & {at?: number; scope?: string; key?: string};
+const signed = (d: Delivery, privateKey = relay.privateKey) =>
+  signHook(privateKey, {scope: ANA_SCOPE, key: sentryKey.id, ...d});
+const hook = async ({body, headers}: {body: string; headers: Record<string, string>}) => {
+  const response = await fetch(`${ingress}/Webhooks/hook`, {method: "POST", headers, body});
+  return response.status;
+};
+const heard = async (persona: string, text: string) => {
+  const {messages} = await call<{messages: {role: string; content?: string}[]}>(`Persona/${persona}/history`, {last: 80});
+  return messages.filter((m) => m.role === "user" && m.content?.startsWith("[event from hook:sentry]") && m.content.includes(text)).length;
+};
+const alert = signed({id: "sentry-1", source: "sentry", to: "triage", text: "Error rate on /export is up 4x since 09:10"});
+await expect("a signed delivery wakes Triage, as an event from hook:sentry", async () => {
+  const code = await hook(alert);
+  const feedLine = await entry("triage", "event", (t) => t.startsWith("sentry: Error rate"))();
+  return code === 200 && feedLine && (await heard("triage", "up 4x")) === 1 && {code};
+});
+await expect("the same delivery again is accepted, and dropped: Triage heard it once", async () => {
+  const code = await hook(alert);
+  await sleep(3000);
+  return code === 200 && (await heard("triage", "up 4x")) === 1 && {code};
+});
+await expect("a changed body, a stale one, and Ana's key into Bob's scope are all 401", async () => {
+  const tampered = {...alert, body: alert.body.replace("4x", "40x")};
+  const stale = signed({id: "sentry-2", at: Date.now() - 10 * 60_000, source: "sentry", to: "triage", text: "Old news"});
+  const elsewhere = signed({id: "sentry-3", scope: scopeOf("bob"), source: "sentry", to: "chief", text: "Hi Bob"});
+  const forged = signed({id: "sentry-4", source: "sentry", to: "triage", text: "Forged"}, newHookKeyPair().privateKey);
+  const codes = [await hook(tampered), await hook(stale), await hook(elsewhere), await hook(forged)];
+  return codes.every((c) => c === 401) && {codes};
+});
+await expect("a persona that doesn't exist is 404", async () => {
+  const code = await hook(signed({id: "sentry-5", source: "sentry", to: "nobody", text: "Hello?"}));
+  return code === 404 && {code};
+});
+await call("Profile/me/openApproval", {code: "hook01", personaId: "triage", tool: "hookProbe", input: {}, invocationId: "inv_none", signalName: "none"});
+await expect("in the lobby, a line from hook:sentry wakes no one, and can't answer a card", async () => {
+  const code = await hook(signed({id: "sentry-6", source: "sentry", to: "lobby", text: "always hook01"}));
+  const {messages} = await call<{messages: {from: string; text: string; woke: string[]}[]}>("Lobby/me/read", {from: 0});
+  const line = messages.find((m) => m.from === "hook:sentry" && m.text === "always hook01");
+  const cards = await call<{code: string}[]>("Profile/me/approvals");
+  const {rules} = await call<Settings>("Profile/me/settings");
+  return code === 200 && line && line.woke.length === 0 && cards.some((c) => c.code === "hook01") && !rules.hookProbe && {woke: line.woke};
+});
+const ghRelay = newHookKeyPair();
+const ghKey = await call<{id: string}>("Profile/me/addHookKey", {name: "GitHub relay", publicKey: ghRelay.publicKey, to: "board"});
+const ghSigned = (d: Delivery) => signHook(ghRelay.privateKey, {scope: ANA_SCOPE, key: ghKey.id, ...d});
+await expect("a key that sends to the board opens a task; it can't send anywhere else", async () => {
+  const code = await hook(ghSigned({id: "gh-1", source: "github", title: "Export fails over 10 MB", text: "Reported by BigCo in #41."}));
+  const elsewhere = await hook(ghSigned({id: "gh-2", source: "github", to: "triage", text: "Sneaky"}));
+  const task = (await call<Board>("Board/me/list")).tasks.find((t) => t.title === "Export fails over 10 MB");
+  return code === 200 && elsewhere === 403 && task?.reporter === "hook:github" && {task: task.id, elsewhere};
+});
+
+console.log("24. At rest: state is plain JSON; credentials are sealed");
 await expect("the app's state reads as JSON, and the saved credentials only as ciphertext", async () => {
   const rows = await sql<{service_name: string; key: string; value: string}>(
     "select service_name, key, value from state where service_name in ('Profile', 'Persona', 'Lobby', 'Thread', 'World')",
@@ -684,7 +741,7 @@ await expect("the app's state reads as JSON, and the saved credentials only as c
     !github.includes(GITHUB_TOKEN) && {rows: rows.length, credential: "sealed"}
   );
 });
-console.log("24. Isolation: Ana's objects answer only in her scope");
+console.log("25. Isolation: Ana's objects answer only in her scope");
 const status = async (url: string) =>
   (await fetch(url, {method: "POST", headers: {"content-type": "application/json"}, body: "{}"})).status;
 await expect("unscoped, her Profile and board refuse", async () => {
@@ -710,7 +767,7 @@ await expect("a persona's tools reach only her World: a researcher outside any s
   return code === 403 && {code};
 });
 
-console.log("25. The feed stays small: chunks, and older entries deleted");
+console.log("26. The feed stays small: chunks, and older entries deleted");
 for (let i = 0; i < 130; i++)
   await call("Profile/me/publish", {personaId: "scout", kind: "quiet", text: `Filler ${i}: ${"x".repeat(400)}`});
 await expect("the feed is chunks, at most 6 of them, and no Profile value is large", async () => {

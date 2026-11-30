@@ -29,6 +29,7 @@ import {
   type Snapshot,
   type Trigger,
 } from "@personas/client/profile";
+import {HOOK_PLACES, publicKeyOf, type HookKey} from "@personas/client/hook";
 import {checkNote} from "../persona/memory.js";
 import {lobbyContract} from "@personas/client/lobby";
 import {worldContract} from "@personas/client/world";
@@ -48,6 +49,8 @@ const CHUNK = 20;
 const KEEP_CHUNKS = Math.ceil(FEED_SIZE / CHUNK) + 1;
 /** The feed keeps the gist of an answer; the full one is in the persona's conversation. */
 const ENTRY_CHARS = 280;
+/** How many senders may sign deliveries to the generic webhook. */
+const MAX_HOOK_KEYS = 20;
 /** How many finished tasks every persona sees, as the team's recent work. */
 const RECENT = 8;
 
@@ -73,6 +76,7 @@ const PRELOAD = [
   "credentialRequests",
   "mcpServers",
   "mcpCredentials",
+  "hookKeys",
   "feed/meta",
   "recent",
 ];
@@ -142,6 +146,8 @@ type State = {
   /** The user's MCP servers, and their credentials sealed with the app's credential key. */
   mcpServers: Record<string, McpServer>;
   mcpCredentials: Record<string, SavedCredential>;
+  /** Who may sign deliveries to the generic webhook. */
+  hookKeys: Record<string, HookKey>;
 };
 type SavedCredential = CredentialInfo & {sealed: string};
 const get = <K extends keyof State>(key: K) => restate.sharedState().get<State[K]>(key, stateJson);
@@ -167,6 +173,7 @@ const VISIBLE = new Set<keyof State>([
   "rules",
   "notes",
   "routines",
+  "hookKeys",
 ]);
 
 /** The team: the stored personas, and the built-ins next to them. */
@@ -272,6 +279,37 @@ export const profile = restate.implement(profileContract, {
       const had = Boolean((yield* get("triggers"))?.[id]);
       yield* update("triggers", {}, (all) => delete all[id]);
       return had;
+    },
+
+    *addHookKey({name, publicKey, to}) {
+      let key: string;
+      try {
+        key = publicKeyOf(publicKey);
+      } catch {
+        throw new TerminalError("That isn't an Ed25519 public key: paste its PEM, or its 32 bytes in base64.", {errorCode: 400});
+      }
+      if (to && !(HOOK_PLACES as readonly string[]).includes(to) && !(yield* team()).some((p) => p.id === to))
+        throw new TerminalError(`No persona ${to}: a key sends to a persona, ${HOOK_PLACES.join(" or ")}.`, {errorCode: 400});
+      const keys = (yield* get("hookKeys")) ?? {};
+      if (Object.keys(keys).length >= MAX_HOOK_KEYS)
+        throw new TerminalError(`Up to ${MAX_HOOK_KEYS} webhook keys: remove one first.`, {errorCode: 400});
+      const added: HookKey = {
+        id: `k${restate.rand().uuidv4().replaceAll("-", "").slice(0, 10)}`,
+        name: name.trim().slice(0, 60) || "Webhook",
+        publicKey: key,
+        ...(to ? {to} : {}),
+        addedAt: yield* restate.date().now(),
+      };
+      yield* update("hookKeys", {}, (all) => (all[added.id] = added));
+      return added;
+    },
+    *removeHookKey({id}) {
+      const had = Boolean((yield* get("hookKeys"))?.[id]);
+      yield* update("hookKeys", {}, (all) => delete all[id]);
+      return had;
+    },
+    *hookKey({id}) {
+      return (yield* get("hookKeys"))?.[id] ?? null;
     },
     *setRule({tool, rule}) {
       yield* update("rules", {}, (all) => (all[tool] = rule));
@@ -554,6 +592,10 @@ export const profile = restate.implement(profileContract, {
           };
         }),
         routines: yield* routinesShown(),
+        hooks: {
+          scope: (restate.handlerRequest() as {scope?: string}).scope ?? "",
+          keys: Object.values((yield* get("hookKeys")) ?? {}),
+        },
       };
     },
     *feed(input) {
@@ -578,6 +620,7 @@ export const profile = restate.implement(profileContract, {
       settings: {shared: true},
       credential: {shared: true},
       mcpCredential: {shared: true},
+      hookKey: {shared: true},
       feed: {shared: true},
       schedules: {shared: true},
       approvals: {shared: true},

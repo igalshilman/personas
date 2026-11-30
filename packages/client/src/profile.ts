@@ -4,6 +4,7 @@
 // every change is serialized without locks.
 import * as restate from "@restatedev/restate-sdk-gen";
 import {z} from "zod";
+import type {HookKey} from "./hook.js";
 
 /** Connectors a persona can be granted, plus team abilities. */
 export const appKind = z.enum(["github", "web"]);
@@ -188,6 +189,8 @@ export type Settings = {
   rules: Record<string, Rule>;
   notes: Record<string, string>;
   routines: (Routine & {next: string})[];
+  /** The generic webhook: the user's scope, which a delivery names, and the keys that may sign one. */
+  hooks: {scope: string; keys: HookKey[]};
 };
 
 /** Where a persona's own conversation stands, as the persona last reported it. */
@@ -251,6 +254,11 @@ export const profileContract = restate.iface.object("Profile", {
   removeSink: json<{id: string}, boolean>(),
   addTrigger: json<Trigger, void>(),
   removeTrigger: json<{id: string}, boolean>(),
+
+  // The generic webhook's senders: their Ed25519 public keys.
+  addHookKey: json<{name: string; publicKey: string; to?: string}, HookKey>(),
+  removeHookKey: json<{id: string}, boolean>(),
+  hookKey: restate.iface.shared.json<{id: string}, HookKey | null>({description: "A sender's key, to check its signature. Internal."}),
   setRule: json<{tool: string; rule: Rule}, void>(),
   // Credentials: typed into the app, never into chat. `wrapped` is sealed with
   // the UI server's transport key; the Profile re-seals it with its own.

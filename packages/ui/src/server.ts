@@ -613,6 +613,13 @@ const routes: Record<string, Route> = {
     return {};
   },
   "POST /api/note/forget": async ({body, account}) => account.profile.note({key: text(body.key, 80)}),
+  "POST /api/hook-key": async ({body, account}) =>
+    account.profile.addHookKey({
+      name: text(body.name, 60),
+      publicKey: text(body.publicKey, 1000),
+      ...(body.to ? {to: text(body.to, 40)} : {}),
+    }),
+  "POST /api/hook-key/remove": async ({body, account}) => account.profile.removeHookKey({id: text(body.id, 40)}),
   "POST /api/decide": async ({body, account}) => {
     const choice = body.choice;
     if (choice !== "once" && choice !== "always" && choice !== "deny")

@@ -85,6 +85,7 @@ import {
 } from "./components/ui/message-scroller";
 import {renderMarkdown} from "./markdown";
 import {BoardView, TaskView} from "./board";
+import {WebhookSection} from "./hooks";
 import {
   type Approval,
   cancelCredential,
@@ -1238,6 +1239,8 @@ function You({settings, notify}: {settings?: Settings; notify: (text: string, er
           ))}
         </div>
       </Section>
+
+      <WebhookSection settings={settings} busy={busy} act={act} section={(props) => <Section {...props} />} />
 
       <Section icon={StickyNote} title="What the team knows about you" hint="Saved as you talk. Every persona sees these in every prompt.">
         {notes.length === 0 ? (
