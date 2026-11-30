@@ -1,0 +1,21 @@
+{
+  "name": "@personas/client",
+  "version": "0.0.1",
+  "private": true,
+  "description": "What the agents and the UI share: the Restate contracts and their types, user scopes, sealing, the connector catalog, and a typed client for one user's objects.",
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/client": "2.3.0",
+    "@restatedev/agentlib": "0.3.0",
+    "@restatedev/restate-sdk": "1.18.4",
+    "@restatedev/restate-sdk-clients": "1.18.4",
+    "@restatedev/restate-sdk-gen": "1.18.4",
+    "zod": "4.6.7"
+  }
+}

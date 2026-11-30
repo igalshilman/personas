@@ -1,0 +1,48 @@
+# The demo on Kubernetes, connected to Restate Cloud. The app dials out with
+# a connect key (restate.connect), so the cluster needs no public endpoint and
+# no tunnel container. Register it once: restate deployments register connect://personas
+#
+# Create the secret first:
+#   kubectl -n personas create secret generic personas-env \
+#     --from-literal=OPENAI_API_KEY=... --from-literal=RESTATE_CONNECT_KEY=rstcloudv1_... \
+#     --from-literal=APP_SECRET=... --from-literal=CREDENTIALS_TRANSPORT_KEY=...
+# APP_SECRET seals the credentials the app keeps in Restate state: keep a copy
+# somewhere safe, since they can't be opened without it. The transport key is
+# shared with the UI, which wraps credentials with it on their way in.
+# The connect key is in the Cloud UI under Developers → Configure SDK.
+# Fill in IMAGE below.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: personas
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: personas
+  namespace: personas
+spec:
+  replicas: 1
+  # Never two versions at once: an older image can't read sealed state.
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: personas}
+  template:
+    metadata:
+      labels: {app: personas}
+    spec:
+      # Time to finish in-flight invocations on shutdown; Restate retries the rest.
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: app
+          image: IMAGE
+          env:
+            # The deployment's name in Restate Cloud: connect://personas.
+            - name: RESTATE_CONNECT_NAME
+              value: personas
+          envFrom:
+            # OPENAI_API_KEY, RESTATE_CONNECT_KEY, APP_SECRET, CREDENTIALS_TRANSPORT_KEY.
+            - secretRef: {name: personas-env}
+          resources:
+            requests: {cpu: 250m, memory: 512Mi}
+            limits: {memory: 512Mi}

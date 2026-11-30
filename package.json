@@ -1,0 +1,24 @@
+{
+  "name": "personas",
+  "version": "0.0.1",
+  "private": true,
+  "description": "An always-on team of agents on Restate: a profile owns personas, sources, sinks and routines; each persona is its own durable object.",
+  "type": "module",
+  "scripts": {
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "build": "pnpm -r build",
+    "start:agents": "pnpm --filter @personas/agents start",
+    "start:ui": "pnpm --filter @personas/ui start",
+    "scenario": "pnpm --filter @personas/agents scenario"
+  },
+  "devDependencies": {
+    "@types/node": "^24.13.5",
+    "tsx": "^4.23.13",
+    "typescript": "7.0.2"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "packageManager": "pnpm@12.9.0"
+}

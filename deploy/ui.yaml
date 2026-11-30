@@ -1,0 +1,114 @@
+# The phone UI (src/ui), on its own pods: it holds a Restate API key for the
+# ingress and the sign-in secrets, never the OpenAI or connect keys, nor
+# APP_SECRET. A GKE load balancer serves it over HTTPS with a Google-managed
+# certificate.
+#
+#   kubectl -n personas create secret generic personas-ui \
+#     --from-literal=RESTATE_API_KEY=key_... \
+#     --from-literal=CREDENTIALS_TRANSPORT_KEY=... \
+#     --from-literal=UI_SESSION_SECRET=... \
+#     --from-literal=UI_INVITES=code1,code2 \
+#     --from-literal=UI_PASSCODE=... --from-literal=UI_DEV_EMAIL=...
+# CREDENTIALS_TRANSPORT_KEY is the app's. Each invite code in UI_INVITES signs
+# one guest in through <PUBLIC_URL>/invite?code=...; removing it signs them out.
+# Google sign-in, optional: add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET from a
+# Google OAuth client (Web application) with the redirect URI
+# <PUBLIC_URL>/auth/google/callback; only ALLOWED_DOMAIN accounts get in.
+# For GitHub OAuth, add GITHUB_OAUTH_CLIENT_ID and GITHUB_OAUTH_CLIENT_SECRET
+# from a GitHub OAuth app whose callback is <PUBLIC_URL>/oauth/callback.
+# Fill in IMAGE, INGRESS_URL and, once the load balancer has an address, HOST
+# (for example <ip with dashes>.sslip.io when there's no domain).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: personas-ui
+  namespace: personas
+spec:
+  # Two, so a node scale-down never leaves the load balancer without a pod.
+  replicas: 2
+  selector:
+    matchLabels: {app: personas-ui}
+  template:
+    metadata:
+      labels: {app: personas-ui}
+    spec:
+      containers:
+        - name: ui
+          image: IMAGE
+          workingDir: /app/packages/ui
+          command: ["node", "--import", "tsx", "src/server.ts"]
+          ports: [{containerPort: 3000}]
+          env:
+            - {name: PORT, value: "3000"}
+            - {name: RESTATE_INGRESS_URL, value: INGRESS_URL}
+            - {name: PUBLIC_URL, value: "https://HOST"}
+          envFrom:
+            - secretRef: {name: personas-ui}
+          # The load balancer's health check follows this probe.
+          readinessProbe:
+            httpGet: {path: /healthz, port: 3000}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 256Mi}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: personas-ui
+  namespace: personas
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: personas-ui}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: personas-ui
+  namespace: personas
+  annotations:
+    cloud.google.com/neg: '{"ingress": true}'
+    cloud.google.com/backend-config: '{"default": "personas-ui"}'
+spec:
+  selector: {app: personas-ui}
+  ports: [{port: 80, targetPort: 3000}]
+---
+# The load balancer ends any request after its timeout, a WebSocket included
+# (30 seconds by default). The page reconnects after an hour.
+apiVersion: cloud.google.com/v1
+kind: BackendConfig
+metadata:
+  name: personas-ui
+  namespace: personas
+spec:
+  timeoutSec: 3600
+  healthCheck: {requestPath: /healthz, port: 3000, type: HTTP}
+---
+apiVersion: networking.gke.io/v1
+kind: ManagedCertificate
+metadata:
+  name: personas-ui
+  namespace: personas
+spec:
+  domains: [HOST]
+---
+apiVersion: networking.gke.io/v1beta1
+kind: FrontendConfig
+metadata:
+  name: personas-ui
+  namespace: personas
+spec:
+  redirectToHttps: {enabled: true}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: personas-ui
+  namespace: personas
+  annotations:
+    kubernetes.io/ingress.class: gce
+    networking.gke.io/managed-certificates: personas-ui
+    networking.gke.io/v1beta1.FrontendConfig: personas-ui
+spec:
+  defaultBackend:
+    service: {name: personas-ui, port: {number: 80}}

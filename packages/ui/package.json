@@ -1,0 +1,29 @@
+{
+  "name": "@personas/ui",
+  "version": "0.0.1",
+  "private": true,
+  "description": "The phone web app: a server that signs users in and talks to Restate, and the React page it serves.",
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/server.ts",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.web.json",
+    "build": "esbuild src/web/main.tsx --bundle --jsx=automatic --define:process.env.NODE_ENV='\"production\"' --minify --format=esm --target=es2022 --outdir=src/dist --entry-names=app --asset-names=assets/[name]-[hash] --loader:.woff2=file --loader:.woff=file"
+  },
+  "dependencies": {
+    "@personas/client": "workspace:*",
+    "@restatedev/agentlib": "0.3.0",
+    "@restatedev/restate-sdk-clients": "1.18.4",
+    "ws": "8.18.3"
+  },
+  "devDependencies": {
+    "@fontsource-variable/source-sans-3": "5.3.0",
+    "@shadcn/react": "0.2.1",
+    "@types/react": "19.2.18",
+    "@types/react-dom": "19.2.4",
+    "@types/ws": "8.18.1",
+    "esbuild": "0.27.3",
+    "lucide-react": "1.28.0",
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
+  }
+}

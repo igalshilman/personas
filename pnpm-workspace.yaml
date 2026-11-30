@@ -1,0 +1,6 @@
+packages:
+  - packages/*
+
+allowBuilds:
+  # tsx's optional native build; not needed to run the app.
+  esbuild: false

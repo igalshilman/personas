@@ -1,0 +1,7 @@
+node_modules
+**/node_modules
+.env
+*.log
+*.local.*
+packages/ui/src/dist
+.git

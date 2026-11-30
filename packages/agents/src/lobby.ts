@@ -1,0 +1,129 @@
+// The lobby: one room per user where the user and every persona talk in the
+// open, IRC style. `@id` wakes only that persona. A message from the user that
+// mentions no one (or says @all) goes to everyone, as in a standup: each
+// persona answers or passes. Answers come back to the room, and their mentions
+// wake the next personas, up to LOBBY_HOPS. The lobby never waits on a
+// persona: it appends and sends.
+import * as restate from "@restatedev/restate-sdk-gen";
+import {SendOpts} from "@restatedev/restate-sdk";
+import {lobbyContract, LOBBY_HOPS, type LobbyMessage} from "@personas/client/lobby";
+import {personaContract} from "@personas/client/persona";
+import {personaKey, profileContract} from "@personas/client/profile";
+import {unsealAll, stateJson} from "./sealed.js";
+import {inScope} from "./scope.js";
+
+/** The room keeps this many messages; the count keeps going. */
+const KEEP = 500;
+
+type State = {messages: LobbyMessage[]; count: number; members: string[]};
+
+/** Appends a message, returning its position. */
+function* append(message: Omit<LobbyMessage, "n" | "at">): restate.Operation<number> {
+  const userId = restate.handlerRequest().key!;
+  const count = (yield* get("count")) ?? 0;
+  const at = yield* restate.date().now();
+  const messages = [...((yield* get("messages")) ?? []), {...message, n: count, at}].slice(-KEEP);
+  restate.state().set("messages", messages, stateJson);
+  restate.state().set("count", count + 1, stateJson);
+  inScope().sendClient(profileContract, userId).lobbyChanged({messages: count + 1});
+  return count;
+}
+
+/** How each persona says hello when it joins: written, not generated, so joining costs nothing. */
+function greeting(persona: {id: string; name: string; role: string}, user: string): string {
+  const hi = user ? `Hi ${user}!` : "Hi!";
+  switch (persona.id) {
+    case "chief":
+      return `👋 ${hi} I'm Chief, your chief of staff. Tell me what you need, and I'll build the team for it. To start: where are you based, and what's on your plate this week?`;
+    case "support":
+      return `👋 ${hi} I'm Support. Ask me to connect your apps or change any setting.`;
+    case "scheduler":
+      return `👋 ${hi} I'm Scheduler. Anything recurring or for later, a daily brief or a reminder, I'll schedule it.`;
+    default: {
+      const intro = persona.role.split(/(?<=\.)\s/)[0] ?? "";
+      return `👋 ${hi} I'm ${persona.name}, just joined the team. ${intro}`.trim();
+    }
+  }
+}
+
+/** Joins the persona if it isn't a member yet: a hello, which wakes no one. */
+function* join(persona: {id: string; name: string; role: string}, user: string): restate.Operation<boolean> {
+  const members = (yield* get("members")) ?? [];
+  if (members.includes(persona.id)) return false;
+  restate.state().set("members", [...members, persona.id], stateJson);
+  yield* append({from: persona.id, text: greeting(persona, user), woke: [], kind: "join"});
+  return true;
+}
+const get = <K extends keyof State>(key: K) => restate.sharedState().get<State[K]>(key, stateJson);
+
+export const lobby = restate.implement(lobbyContract, {
+  handlers: {
+    *unseal() {
+      return yield* unsealAll();
+    },
+    *post({from, text, hops}) {
+      const userId = restate.handlerRequest().key!;
+      const {personas} = yield* inScope().client(profileContract, userId).snapshot();
+      const ids = new Set(personas.map((p) => p.id));
+      const mentioned = [...text.matchAll(/@([a-z][a-z0-9-]*)/gi)]
+        .map((m) => m[1]!.toLowerCase())
+        .filter((id) => ids.has(id) && id !== from);
+      // Only the user reaches everyone: a persona's "thanks @all" mustn't wake the team.
+      const all = from === "user" && (mentioned.length === 0 || /@(all|everyone)\b/i.test(text));
+      let woke = [...new Set(all ? personas.map((p) => p.id).filter((id) => id !== from) : mentioned)];
+      // Personas mentioning personas: only so far, so they can't keep a loop going.
+      if (from !== "user" && hops >= LOBBY_HOPS) woke = [];
+
+      const count = yield* append({from, text, woke});
+
+      for (const id of woke) {
+        const work = {
+          id: `lobby-${count}-${id}`,
+          kind: "lobby" as const,
+          from,
+          text,
+          hops: from === "user" ? 0 : hops + 1,
+          ...(all ? {toAll: true} : {}),
+        };
+        // A busy persona hears a message to everyone now, as steering, and may
+        // answer with `say`; its queued copy is then skipped. An idle one runs
+        // the queued copy.
+        if (all)
+          inScope()
+            .sendClient(personaContract, personaKey(id))
+            .overhear({n: count, from, text}, SendOpts.from({idempotencyKey: `overhear-${userId}-${count}-${id}`}));
+        inScope()
+          .sendClient(personaContract, personaKey(id))
+          .deliver(work, SendOpts.from({idempotencyKey: `lobby-${userId}-${count}-${id}`}));
+      }
+      return count;
+    },
+    *report({from, text, failed}) {
+      return yield* append({from, text, woke: [], kind: "report", ...(failed ? {failed} : {})});
+    },
+    *join({personaId}) {
+      const userId = restate.handlerRequest().key!;
+      const {personas, facts} = yield* inScope().client(profileContract, userId).snapshot();
+      const persona = personas.find((p) => p.id === personaId);
+      return persona ? yield* join(persona, facts.name) : false;
+    },
+    *welcome() {
+      const userId = restate.handlerRequest().key!;
+      const {personas, facts} = yield* inScope().client(profileContract, userId).snapshot();
+      const joined: string[] = [];
+      // The primary first, then the built-ins and the rest, as the team lists them.
+      for (const p of [...personas].sort((a, b) => Number(b.primary) - Number(a.primary)))
+        if (yield* join(p, facts.name)) joined.push(p.id);
+      return joined;
+    },
+    *read(input) {
+      const messages = (yield* get("messages")) ?? [];
+      const count = (yield* get("count")) ?? 0;
+      const first = count - messages.length;
+      const from = Math.max(first, input?.from ?? Math.max(first, count - (input?.limit ?? 50)));
+      const to = Math.min(count, from + (input?.limit ?? 200));
+      return {messages: messages.slice(from - first, to - first), next: to};
+    },
+  },
+  options: {handlers: {read: {shared: true}}},
+});
