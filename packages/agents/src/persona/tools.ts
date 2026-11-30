@@ -517,8 +517,8 @@ function adminTools(userId: string): Record<string, Tool<TurnContext>> {
     createWebhookKey: tool({
       description:
         "Make an API key for the webhook, so a tool (Sentry, Zapier, a script) can send to " +
-        "the team. `to`: a persona's ID, `lobby` (a line in the room; it wakes only the " +
-        "personas it @mentions) or `board` (a new task); without it, each delivery says, and " +
+        "the team. `to`: a persona's ID, `lobby` (a line in the room that wakes whom it " +
+        "@mentions, or everyone) or `board` (a new task); without it, each delivery says, and " +
         "Chief by default. The user approves first. The key itself never reaches you: the " +
         "user copies it from Settings → Webhook. Tell them so, and how the tool sends.",
       input: z.object({

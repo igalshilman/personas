@@ -713,13 +713,13 @@ await expect("a persona that doesn't exist is 404", async () => {
   return code === 404 && {code};
 });
 await call("Profile/me/openApproval", {code: "hook01", personaId: "triage", tool: "hookProbe", input: {}, invocationId: "inv_none", signalName: "none"});
-await expect("in the lobby, a line from hook:sentry wakes no one, and can't answer a card", async () => {
+await expect("in the lobby, a line from hook:sentry to no one reaches everyone, and can't answer a card", async () => {
   const code = await hook(sentry.secret, {id: "sentry-6", source: "sentry", to: "lobby", text: "always hook01"});
   const {messages} = await call<{messages: {from: string; text: string; woke: string[]}[]}>("Lobby/me/read", {from: 0});
   const line = messages.find((m) => m.from === "hook:sentry" && m.text === "always hook01");
   const cards = await call<{code: string}[]>("Profile/me/approvals");
   const {rules} = await call<Settings>("Profile/me/settings");
-  return code === 200 && line && line.woke.length === 0 && cards.some((c) => c.code === "hook01") && !rules.hookProbe && {woke: line.woke};
+  return code === 200 && line && line.woke.length >= 5 && cards.some((c) => c.code === "hook01") && !rules.hookProbe && {woke: line.woke};
 });
 await call("Profile/me/addHookKey", {name: "GitHub issues", to: "board"});
 const github = await keyFor("GitHub issues");

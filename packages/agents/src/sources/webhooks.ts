@@ -172,7 +172,7 @@ export const webhooks = restate.service({
         const delivery = `${claims.kid}-${m.id ?? restate.handlerRequest().id}`;
         const once = (what: string) => ({idempotencyKey: `hook-${delivery}-${what}`});
         if (to === "lobby") {
-          // A line in the room: it wakes only the personas it @mentions.
+          // A line in the room, as the user's: it wakes whom it @mentions, or everyone.
           scoped.sendClient(lobbyContract, ME).post({from, text: m.text, hops: 0}, SendOpts.from(once("lobby")));
         } else if (to === "board") {
           const [first = "", ...rest] = m.text.split("\n");

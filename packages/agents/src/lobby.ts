@@ -1,11 +1,13 @@
 // The lobby: one room per user where the user and every persona talk in the
-// open, IRC style. `@id` wakes only that persona. A message from the user that
-// mentions no one (or says @all) goes to everyone, as in a standup: each
+// open, IRC style. `@id` wakes only that persona. A message from the user (or
+// from a tool with a webhook key) that mentions no one, or says @all, goes to
+// everyone, as in a standup: each
 // persona answers or passes. Answers come back to the room, and their mentions
 // wake the next personas, up to LOBBY_HOPS. The lobby never waits on a
 // persona: it appends and sends.
 import * as restate from "@restatedev/restate-sdk-gen";
 import {SendOpts} from "@restatedev/restate-sdk";
+import {HOOK_PREFIX} from "@personas/client/hook";
 import {lobbyContract, LOBBY_HOPS, type LobbyMessage} from "@personas/client/lobby";
 import {personaContract} from "@personas/client/persona";
 import {personaKey, profileContract} from "@personas/client/profile";
@@ -98,11 +100,13 @@ export const lobby = restate.implement(lobbyContract, {
       const mentioned = [...text.matchAll(/@([a-z][a-z0-9-]*)/gi)]
         .map((m) => m[1]!.toLowerCase())
         .filter((id) => ids.has(id) && id !== from);
-      // Only the user reaches everyone: a persona's "thanks @all" mustn't wake the team.
-      const all = from === "user" && (mentioned.length === 0 || /@(all|everyone)\b/i.test(text));
+      // Only the user, or a tool they gave a webhook key, reaches everyone: a
+      // persona's "thanks @all" mustn't wake the team.
+      const outsider = from === "user" || from.startsWith(HOOK_PREFIX);
+      const all = outsider && (mentioned.length === 0 || /@(all|everyone)\b/i.test(text));
       let woke = [...new Set(all ? personas.map((p) => p.id).filter((id) => id !== from) : mentioned)];
       // Personas mentioning personas: only so far, so they can't keep a loop going.
-      if (from !== "user" && hops >= LOBBY_HOPS) woke = [];
+      if (!outsider && hops >= LOBBY_HOPS) woke = [];
 
       const count = yield* append({from, text, woke});
 
@@ -112,7 +116,7 @@ export const lobby = restate.implement(lobbyContract, {
           kind: "lobby" as const,
           from,
           text,
-          hops: from === "user" ? 0 : hops + 1,
+          hops: outsider ? 0 : hops + 1,
           ...(all ? {toAll: true} : {}),
         };
         // A busy persona hears a message to everyone now, as steering, and may

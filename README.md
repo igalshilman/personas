@@ -226,7 +226,7 @@ Every object lives in its user's scope (see below), so keys don't name the user.
 24. The generic webhook: Support makes an API key once Ana approves; a delivery
     wakes Triage, once, and a `scope` in the body changes nothing. No key,
     garbage, a changed character or another app's key is 401; a lobby line
-    can't answer a card; a key fixed to the board opens a task and nothing
+    to no one reaches everyone, but can't answer a card; a key fixed to the board opens a task and nothing
     else; revoked, it's 401. The key is in no state row, chat or feed.
 25. State is plain JSON; the saved credentials are only ciphertext.
 26. Isolation: unscoped, or from another user's scope, Ana's Profile, personas
@@ -293,7 +293,8 @@ The key says whose it is, and proves it, with no lookup:
    send. Every failure is the same 401.
 
 `to` is a persona (an event turn, from `hook:sentry`), `lobby` (a line that
-wakes only whom it @mentions) or `board` (a new task, titled by `title` or the
+wakes whom it @mentions, or, mentioning no one, everyone, as your own lobby
+messages do) or `board` (a new task, titled by `title` or the
 text's first line); a key can be fixed to one. With an `id`, a redelivery is
 dropped. A delivery never goes through the Profile's `ingest`, so it can't
 answer an approval card. The secret isn't stored: the app derives it when you
