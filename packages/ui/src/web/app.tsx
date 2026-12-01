@@ -1003,6 +1003,8 @@ function LobbyComposer({personas, notify}: {personas: PersonaInfo[]; notify: (te
 
 // ---- The user's page ----
 
+const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
 function Section({icon: Icon, title, hint, children}: {icon: LucideIcon; title: string; hint?: string; children: ReactNode}) {
   return (
     <section className="settings-card">
@@ -1058,7 +1060,7 @@ function You({settings, notify}: {settings?: Settings; notify: (text: string, er
                 <small>{c.usedBy.length ? `Used by ${c.usedBy.map(name).join(", ")}` : "No persona uses it yet"}</small>
                 {c.credential ? (
                   <p className="credential-line">
-                    <LockKeyhole /> {c.credential.via === "oauth" ? "Signed in with OAuth" : "Token"} ····{c.credential.hint}, sealed
+                    <LockKeyhole /> {c.credential.via === "oauth" ? "Signed in with OAuth" : capitalized(c.credential.kind ?? "token")} ····{c.credential.hint}, sealed
                     <button
                       type="button"
                       className="button small ghost"
@@ -1351,7 +1353,11 @@ function CredentialDialog({
             <span>{f.label}</span>
             <input
               type={f.secret ? "password" : "text"}
-              autoComplete="off"
+              // A browser or password manager mustn't fill in a saved password: the user pastes a token.
+              autoComplete={f.secret ? "new-password" : "off"}
+              data-1p-ignore
+              data-lpignore="true"
+              data-bwignore
               spellCheck={false}
               value={values[f.key] ?? ""}
               onChange={(event) => setValues((v) => ({...v, [f.key]: event.target.value}))}

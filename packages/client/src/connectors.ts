@@ -5,7 +5,12 @@ export type ConnectorInfo = {
   name: string;
   does: string;
   /** Without one, it's sample data. With one saved, it's the real service. */
-  credential?: {fields: CredentialField[]; help: string};
+  credential?: {
+    fields: CredentialField[];
+    help: string;
+    /** What a token is, by its prefix: shown next to it, never the token. */
+    kinds?: Record<string, string>;
+  };
   /** OAuth, when the UI server has an OAuth app for it. */
   oauth?: {authorize: string; token: string; scope: string};
 };
@@ -21,6 +26,7 @@ export const CONNECTORS: Record<AppKind, ConnectorInfo> = {
         "A fine-grained token from GitHub's Settings → Developer settings, with Issues read and write. " +
         "For an organization's repositories, make the organization its resource owner; an organization " +
         "owner may have to approve it. A classic token in an organization with SSO needs Configure SSO → Authorize.",
+      kinds: {ghp_: "classic token", github_pat_: "fine-grained token", gho_: "OAuth token", ghu_: "GitHub App token"},
     },
     oauth: {
       authorize: "https://github.com/login/oauth/authorize",

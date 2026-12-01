@@ -7,6 +7,7 @@ import {agentTool, handlerTool, tool, type Tool} from "@restatedev/agentlib";
 import {z} from "zod";
 import {
   grant,
+  describeCredential,
   mcpId,
   persona as personaSchema,
   personaKey,
@@ -383,6 +384,9 @@ function adminTools(userId: string): Record<string, Tool<TurnContext>> {
         "Ask the user for a connector's credential, such as an API token. A dialog opens in " +
         "their app and they type it there: never ask for a secret in a message, and never " +
         "accept one pasted into chat. Waits until they save it, cancel, or 30 minutes pass. " +
+        "When a service refused the credential, first tell the user why and what kind of " +
+        "credential it needs (the connector's help says how to make one); asking again for the " +
+        "same one won't help. " +
         `Connectors that take one: ${needsCredential.join(", ")}. Saving it also connects the app.`,
       input: z.object({
         connector: z.enum(needsCredential as [AppKind, ...AppKind[]]),
@@ -390,11 +394,17 @@ function adminTools(userId: string): Record<string, Tool<TurnContext>> {
       }),
       *execute({connector, reason}, {context}) {
         const outcome = yield* waitForCredential({userId, target: connector, personaId: context.persona.id, reason});
-        return {
-          saved: `The user saved the ${CONNECTORS[connector].name} credential; the app is connected.`,
-          cancelled: "The user cancelled: nothing was saved.",
-          expired: "No answer within 30 minutes: nothing was saved.",
-        }[outcome];
+        if (outcome !== "saved")
+          return {cancelled: "The user cancelled: nothing was saved.", expired: "No answer within 30 minutes: nothing was saved."}[outcome];
+        const saved = (yield* profile().settings()).connectors.find((c) => c.kind === connector)?.credential;
+        const name = CONNECTORS[connector].name;
+        if (!saved) return `The user saved the ${name} credential; the app is connected.`;
+        return (
+          `The user saved a ${name} ${describeCredential(saved)}; the app is connected. ` +
+          (saved.same
+            ? "It is exactly the credential that was there before, so nothing changed: whatever failed will fail the same way. Tell the user so, and what kind of credential they need instead."
+            : "Don't say it fixed anything until a call with it succeeds.")
+        );
       },
     }),
     showSetup: tool({

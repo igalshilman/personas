@@ -156,7 +156,19 @@ export type Snapshot = {
 /** A field of a credential the user types into the app, never into chat. */
 export type CredentialField = {key: string; label: string; secret: boolean};
 /** A saved credential, as anyone may see it: never the secret. */
-export type CredentialInfo = {via: "token" | "oauth"; hint: string; savedAt: number};
+export type CredentialInfo = {
+  via: "token" | "oauth";
+  hint: string;
+  savedAt: number;
+  /** What kind of token it is, when its prefix says: "classic token", "fine-grained token". */
+  kind?: string;
+  /** It replaced a credential that was exactly the same. */
+  same?: boolean;
+};
+
+/** "classic token …IYAQ, the same one as before": how the feed and Support speak of a credential. */
+export const describeCredential = ({kind, hint, same}: CredentialInfo) =>
+  `${kind ?? "token"} …${hint}${same ? ", the same one as before" : ""}`;
 /** A persona waiting for the user to enter a credential in the app. */
 export type CredentialRequest = {
   code: string;

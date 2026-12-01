@@ -48,7 +48,7 @@ export type Settings = {
     does: string;
     connected: boolean;
     usedBy: string[];
-    credential?: {via: "token" | "oauth"; hint: string; savedAt: number};
+    credential?: {via: "token" | "oauth"; hint: string; savedAt: number; kind?: string; same?: boolean};
     fields?: Field[];
     help?: string;
   }[];
@@ -63,7 +63,7 @@ export type Settings = {
     auth: "none" | "oauth" | "token";
     readOnly: string[];
     usedBy: string[];
-    credential?: {via: "token" | "oauth"; hint: string; savedAt: number};
+    credential?: {via: "token" | "oauth"; hint: string; savedAt: number; kind?: string; same?: boolean};
   }[];
   routines: {id: string; personaId: string; instruction: string; next: string; when: unknown}[];
   hooks: {keys: {id: string; name: string; to?: string; createdAt: number}[]; url?: string};

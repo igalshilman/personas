@@ -13,6 +13,7 @@ import {
   type AppKind,
   type Card,
   type CredentialField,
+  describeCredential,
   type CredentialInfo,
   type CredentialOutcome,
   type CredentialRequest,
@@ -369,12 +370,15 @@ export const profile = restate.implement(profileContract, {
       if (!CONNECTORS[connector]?.credential) throw new TerminalError(`${connector} takes no credential.`);
       const fields = unwrap(wrapped);
       const secret = Object.values(fields).find((v) => typeof v === "string" && v.length > 0);
-      const saved = yield* reseal(fields, via, secret);
+      const saved = yield* reseal(fields, via, secret, CONNECTORS[connector].credential?.kinds);
+      // Sealing is deterministic: equal bytes are the same credential again.
+      const before = (yield* get("credentials"))?.[connector];
+      if (before) saved.same = before.sealed === saved.sealed;
       yield* update("credentials", {}, (all) => (all[connector] = saved));
       // Saving it connects the app, and answers whoever was waiting for it.
       yield* update("apps", [], (apps) => apps.includes(connector) || apps.push(connector));
       yield* settleCredentialRequests((r) => r.connector === connector, "saved");
-      yield* publish({kind: "update", text: `${CONNECTORS[connector].name} credential saved (…${saved.hint}).`});
+      yield* publish({kind: "update", text: `${CONNECTORS[connector].name} credential saved: ${describeCredential(saved)}.`});
       return shown(saved);
     },
     *cancelCredentialRequest({code}) {
@@ -732,13 +736,30 @@ function* reseal(
   fields: Record<string, unknown>,
   via: CredentialInfo["via"],
   secret: unknown,
+  kinds?: Record<string, string>,
 ): restate.Operation<SavedCredential> {
   if (typeof secret !== "string" || !secret) throw new TerminalError("Empty credential.", {errorCode: 400});
-  return {via, hint: secret.slice(-4), savedAt: yield* restate.date().now(), sealed: credentials!.sealText(fields)};
+  // The longest matching prefix: what kind of token it is, never any of the token itself.
+  const prefix = Object.keys(kinds ?? {})
+    .filter((p) => secret.startsWith(p))
+    .sort((a, b) => b.length - a.length)[0];
+  return {
+    via,
+    hint: secret.slice(-4),
+    savedAt: yield* restate.date().now(),
+    ...(prefix ? {kind: kinds![prefix]} : {}),
+    sealed: credentials!.sealText(fields),
+  };
 }
 
 /** A saved credential without the sealed secret. */
-const shown = ({via, hint, savedAt}: SavedCredential): CredentialInfo => ({via, hint, savedAt});
+const shown = ({via, hint, savedAt, kind, same}: SavedCredential): CredentialInfo => ({
+  via,
+  hint,
+  savedAt,
+  ...(kind ? {kind} : {}),
+  ...(same !== undefined ? {same} : {}),
+});
 
 /** Tells each waiting persona what became of its request, and closes it. */
 function* settleCredentialRequests(match: (r: CredentialRequest) => boolean, outcome: CredentialOutcome) {
