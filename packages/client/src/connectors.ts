@@ -17,7 +17,10 @@ export const CONNECTORS: Record<AppKind, ConnectorInfo> = {
     does: "List and read issues; commenting and opening issues ask you first. Sample issues until you add a token; then your real repositories.",
     credential: {
       fields: [{key: "token", label: "Personal access token", secret: true}],
-      help: "A fine-grained token with read and write access to issues, from GitHub's Settings → Developer settings.",
+      help:
+        "A fine-grained token from GitHub's Settings → Developer settings, with Issues read and write. " +
+        "For an organization's repositories, make the organization its resource owner; an organization " +
+        "owner may have to approve it. A classic token in an organization with SSO needs Configure SSO → Authorize.",
     },
     oauth: {
       authorize: "https://github.com/login/oauth/authorize",

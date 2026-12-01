@@ -32,14 +32,42 @@ async function github(sealed: string, method: string, path: string, body?: unkno
     },
     body: body ? JSON.stringify(body) : undefined,
   });
-  // Client errors won't change on a retry: tell the model. Others: Restate retries.
-  if (response.status === 401 || response.status === 403)
-    throw new TerminalError(`GitHub refused the token (${response.status}). Ask Support to update it.`);
+  // Client errors won't change on a retry: tell the model why. Others: Restate retries.
   if (response.status === 404) throw new TerminalError(`Not found on GitHub: ${path}`);
-  if (response.status >= 400 && response.status < 500)
-    throw new TerminalError(`GitHub answered ${response.status}: ${(await response.text()).slice(0, 200)}`);
+  if (response.status >= 400 && response.status < 500) throw new TerminalError(await refusal(response, path, token));
   if (!response.ok) throw new Error(`GitHub answered ${response.status}`);
   return response.json();
+}
+
+/**
+ * Why GitHub said no, for the model: GitHub's own message and what its headers
+ * say, with the token scrubbed out. The SSO header's link isn't passed on: it
+ * authorizes this token, and the user finds it in GitHub's settings instead.
+ */
+export async function refusal(response: Response, path: string, token: string): Promise<string> {
+  const {status, headers} = response;
+  let said = "";
+  try {
+    const body = (await response.json()) as {message?: unknown};
+    if (typeof body.message === "string") said = body.message.slice(0, 300);
+  } catch {
+    // Not JSON: the status and headers say enough.
+  }
+  const notes: string[] = [];
+  if (status === 401) notes.push("The token is wrong, expired or revoked: ask Support to replace it.");
+  if (headers.get("x-github-sso")?.startsWith("required"))
+    notes.push(
+      "The organization uses SAML single sign-on: the user must authorize this token for it in GitHub " +
+        "(Settings → Developer settings → the token → Configure SSO). Replacing the token won't help.",
+    );
+  if (headers.get("x-ratelimit-remaining") === "0") {
+    const reset = Number(headers.get("x-ratelimit-reset"));
+    notes.push(`GitHub's rate limit is used up${reset ? ` until ${new Date(reset * 1000).toISOString()}` : ""}.`);
+  }
+  const needs = headers.get("x-accepted-github-permissions");
+  if (needs) notes.push(`This call needs the token permissions: ${needs.slice(0, 200)}.`);
+  const text = [`GitHub answered ${status} for ${path}${said ? `: ${said}` : "."}`, ...notes].join(" ");
+  return token ? text.split(token).join("[token]") : text;
 }
 
 function* call(userId: string, name: string, method: string, path: string, body?: unknown) {

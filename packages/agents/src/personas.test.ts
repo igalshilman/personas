@@ -10,6 +10,7 @@ import {nextTime} from "./profile/schedule.js";
 import type {Work} from "@personas/client/persona";
 import {MAX_HOPS, turnTools, type TurnContext} from "./persona/tools.js";
 import {undoubled} from "./persona/turn.js";
+import {refusal} from "./persona/github.js";
 import {slackSignatureMatches} from "./sources/verify.js";
 import {Sealer, stateSerde} from "./sealed.js";
 
@@ -175,4 +176,18 @@ test("webhook keys: garbage, a changed byte and another app's key fail; a real o
   assert.equal(app.verify(other), undefined);
   // The scope is in the key, under the signature: another user's is another key.
   assert.notEqual(app.make({...claims, scope: scopeOf("bob")}), key);
+});
+
+test("a GitHub refusal says why, without the token or the SSO link", async () => {
+  const token = "github_pat_secretvalue123";
+  const sso = new Response(JSON.stringify({message: `Resource protected by organization SAML enforcement (${token}).`}), {
+    status: 403,
+    headers: {"x-github-sso": "required; url=https://github.com/orgs/acme/sso?authorization_request=abc"},
+  });
+  const said = await refusal(sso, "/repos/acme/app/issues", token);
+  assert.match(said, /^GitHub answered 403 for \/repos\/acme\/app\/issues: Resource protected/);
+  assert.match(said, /Configure SSO/);
+  assert.ok(!said.includes(token) && !said.includes("authorization_request"));
+  const bad = await refusal(new Response("nope", {status: 401}), "/user", token);
+  assert.match(bad, /^GitHub answered 401 for \/user\. The token is wrong, expired or revoked/);
 });
